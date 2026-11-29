@@ -60,6 +60,7 @@ type MemoryError = Effect.Error<
     | MemoryStore['search']
   >
 >;
+type ToolError = BucketError | VaultError | MemoryError | FileError;
 const unavailableMessage = 'Service unavailable. Try again later.';
 // Discovery advertises a positive integer. The store owns invalid-version
 // wording, including missing keys and wrong primitive types.
@@ -86,7 +87,7 @@ function versionInput<
 function errorResult(message: string) {
   return { isError: true, content: [{ type: 'text' as const, text: message }] };
 }
-function failure(error: BucketError | VaultError | MemoryError | FileError) {
+function failure(error: ToolError) {
   if (error._tag === 'Forbidden')
     return errorResult('Access to this bucket is forbidden.');
   if (error._tag === 'ServiceUnavailable')
@@ -111,11 +112,7 @@ export function mcpHandler(
 ) {
   const { grant, principal } = caller;
   function execute<A extends Record<string, unknown>>(
-    operation: Effect.Effect<
-      A,
-      BucketError | VaultError | MemoryError | FileError,
-      D1Client.D1Client
-    >,
+    operation: Effect.Effect<A, ToolError, D1Client.D1Client>,
   ) {
     return Effect.runPromise(
       operation.pipe(
@@ -127,10 +124,11 @@ export function mcpHandler(
       ),
     );
   }
-  function run<A extends Record<string, unknown>>(
-    operation: (store: Store) => Effect.Effect<A, BucketError>,
+  function run<S, A extends Record<string, unknown>>(
+    store: Effect.Effect<S, ToolError, D1Client.D1Client>,
+    operation: (store: S) => Effect.Effect<A, ToolError, D1Client.D1Client>,
   ) {
-    return execute(bucketOperations.pipe(Effect.flatMap(operation)));
+    return execute(store.pipe(Effect.flatMap(operation)));
   }
   return createMcpHandler(({ requestInfo }) => {
     const server = new McpServer({ name: 'nook', version: '1.0.0' });
@@ -161,15 +159,11 @@ export function mcpHandler(
         },
       },
       (input, ctx) =>
-        execute(
-          memories.pipe(
-            Effect.flatMap((store) =>
-              store.remember(
-                principal,
-                clientFrom(ctx.mcpReq.envelope, userAgent),
-                input,
-              ),
-            ),
+        run(memories, (store) =>
+          store.remember(
+            principal,
+            clientFrom(ctx.mcpReq.envelope, userAgent),
+            input,
           ),
         ),
     );
@@ -187,12 +181,8 @@ export function mcpHandler(
         },
       },
       (input, ctx) =>
-        execute(
-          memories.pipe(
-            Effect.flatMap((store) =>
-              store.forget(input, false, fileActor(ctx.mcpReq.envelope)),
-            ),
-          ),
+        run(memories, (store) =>
+          store.forget(input, false, fileActor(ctx.mcpReq.envelope)),
         ),
     );
     server.registerTool(
@@ -209,15 +199,11 @@ export function mcpHandler(
         },
       },
       (input, ctx) =>
-        execute(
-          memories.pipe(
-            Effect.flatMap((store) =>
-              store.update(
-                principal,
-                clientFrom(ctx.mcpReq.envelope, userAgent),
-                input,
-              ),
-            ),
+        run(memories, (store) =>
+          store.update(
+            principal,
+            clientFrom(ctx.mcpReq.envelope, userAgent),
+            input,
           ),
         ),
     );
@@ -231,11 +217,8 @@ export function mcpHandler(
         annotations: { readOnlyHint: true },
       },
       ({ bucket, query, tags }) =>
-        execute(
-          memories.pipe(
-            Effect.flatMap((store) =>
-              store.search(bucket, query, tags, 'inherited', 10),
-            ),
+        run(memories, (store) =>
+          store.search(bucket, query, tags, 'inherited', 10).pipe(
             Effect.map(({ results, meaning }) => ({
               results: results.map(
                 ({
@@ -283,9 +266,8 @@ export function mcpHandler(
         annotations: { readOnlyHint: true },
       },
       ({ id }) =>
-        execute(
-          memories.pipe(
-            Effect.flatMap((store) => store.get(id)),
+        run(memories, (store) =>
+          store.get(id).pipe(
             Effect.map(({ files, ...memory }) => ({
               ...memory,
               files: files.map(({ name, mediaType, size, sha256 }) => ({
@@ -312,12 +294,8 @@ export function mcpHandler(
         },
       },
       (input, ctx) =>
-        execute(
-          memoryFiles(grant, options.files).pipe(
-            Effect.flatMap((store) =>
-              store.detach(fileActor(ctx.mcpReq.envelope), input),
-            ),
-          ),
+        run(memoryFiles(grant, options.files), (store) =>
+          store.detach(fileActor(ctx.mcpReq.envelope), input),
         ),
     );
     server.registerTool(
@@ -329,12 +307,7 @@ export function mcpHandler(
         outputSchema: SecretsOutput,
         annotations: { readOnlyHint: true },
       },
-      ({ bucket }) =>
-        execute(
-          machineVault(grant).pipe(
-            Effect.flatMap((store) => store.list(bucket)),
-          ),
-        ),
+      ({ bucket }) => run(machineVault(grant), (store) => store.list(bucket)),
     );
     server.registerTool(
       'list_buckets',
@@ -345,7 +318,7 @@ export function mcpHandler(
         outputSchema: ListOutput,
         annotations: { readOnlyHint: true },
       },
-      () => run((store) => store.list(grant)),
+      () => run(bucketOperations, (store) => store.list(grant)),
     );
     server.registerTool(
       'create_bucket',
@@ -360,7 +333,7 @@ export function mcpHandler(
           idempotentHint: true,
         },
       },
-      ({ path }) => run((store) => store.create(grant, path)),
+      ({ path }) => run(bucketOperations, (store) => store.create(grant, path)),
     );
     server.registerTool(
       'delete_bucket',
@@ -372,7 +345,9 @@ export function mcpHandler(
         annotations: { destructiveHint: true, idempotentHint: false },
       },
       ({ path }) =>
-        run((store) => store.delete(grant, path).pipe(Effect.as({ path }))),
+        run(bucketOperations, (store) =>
+          store.delete(grant, path).pipe(Effect.as({ path })),
+        ),
     );
     return server;
   });
