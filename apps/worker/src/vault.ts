@@ -10,7 +10,6 @@ import {
   type Secret,
   SecretChanged,
   SecretExists,
-  SecretKeyUnavailable,
   SecretNotFound,
   secretPath,
   validatePurpose,
@@ -27,7 +26,7 @@ import { type AuditMachine, auditStore, claimColumns } from './audit.ts';
 import { authorizeBucket, bucketExists, bucketNotFound } from './buckets.ts';
 import { unavailable } from './http-errors.ts';
 import type { OwnerFacts } from './owner-request.ts';
-import { open, parseKeyring, seal } from './vault-keyring.ts';
+import { openStoredSecret, parseKeyring, seal } from './vault-keyring.ts';
 
 const Row = Schema.Struct({
   bucket: Schema.String,
@@ -37,11 +36,6 @@ const Row = Schema.Struct({
   version: Schema.String,
 });
 type Row = typeof Row.Type;
-const Envelope = Schema.Struct({
-  key_id: Schema.String,
-  iv: Schema.String,
-  ciphertext: Schema.String,
-});
 type CreateState = Partial<Row> & { has_bucket: number };
 function metadata(row: Row): OwnerSecret {
   return {
@@ -221,18 +215,7 @@ export function ownerVault(binding = '', grant: BucketGrant = 'all') {
               unavailable,
             );
           if (!rows.length) return yield* Effect.fail(missingSecret());
-          const envelope = yield* Schema.decodeUnknownEffect(Envelope)(
-            rows[0],
-          ).pipe(unavailable);
-          const ring = yield* parseKeyring(binding);
-          const value = yield* open(ring, path, envelope).pipe(
-            Effect.mapError(
-              () =>
-                new SecretKeyUnavailable({
-                  message: `Cannot open a secret encrypted with key ${envelope.key_id}.`,
-                }),
-            ),
-          );
+          const value = yield* openStoredSecret(binding, path, rows[0]);
           yield* audit.recordReveal(path, facts);
           return { value };
         }),

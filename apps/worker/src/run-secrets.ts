@@ -5,7 +5,6 @@ import {
   coveringMark,
   InvalidRun,
   type RunSecrets,
-  SecretKeyUnavailable,
   SecretNotFound,
   SecretsForbidden,
   splitSecretPath,
@@ -24,13 +23,8 @@ import {
 import { marksRead, marksUnchanged } from './ask-first.ts';
 import { type AuditMachine, approvalEventInsert, auditStore } from './audit.ts';
 import { unavailable } from './http-errors.ts';
-import { open, parseKeyring } from './vault-keyring.ts';
+import { openStoredSecret, parseKeyring } from './vault-keyring.ts';
 
-const Envelope = Schema.Struct({
-  key_id: Schema.String,
-  iv: Schema.String,
-  ciphertext: Schema.String,
-});
 type RunMachine = AuditMachine & { grantJson: string };
 export function runSecrets(
   machine: RunMachine,
@@ -214,20 +208,9 @@ function decrypt(
   return Effect.gen(function* () {
     const ring = yield* parseKeyring(binding);
     return yield* Effect.forEach(paths, (path, index) =>
-      Effect.gen(function* () {
-        const envelope = yield* Schema.decodeUnknownEffect(Envelope)(
-          rows[index][0],
-        ).pipe(unavailable);
-        const value = yield* open(ring, path, envelope).pipe(
-          Effect.mapError(
-            () =>
-              new SecretKeyUnavailable({
-                message: `Cannot open a secret encrypted with key ${envelope.key_id}.`,
-              }),
-          ),
-        );
-        return { path, value };
-      }),
+      openStoredSecret(ring, path, rows[index][0]).pipe(
+        Effect.map((value) => ({ path, value })),
+      ),
     );
   });
 }

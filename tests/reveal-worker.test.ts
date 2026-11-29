@@ -194,6 +194,30 @@ it('E9: deletion after metadata load returns the safe not-found error and no ent
     await privateFailure(await revealSecret(app), 'SecretNotFound', 404),
   ).toEqual({ _tag: 'SecretNotFound', message: 'Secret not found.' });
 });
+it.each(['missing', 'malformed'])(
+  'reveal checks a %s stored row before parsing the keyring',
+  async (kind) => {
+    const db = await app.mf.getD1Database('DB');
+    if (kind === 'missing') await db.prepare('DELETE FROM secrets').run();
+    else
+      await db
+        .prepare('UPDATE secrets SET iv=?')
+        .bind(new Uint8Array(16).buffer)
+        .run();
+    await app.setBindings({ ...app.bindings, VAULT_KEY: '' });
+    expect(
+      await privateFailure(
+        await revealSecret(app),
+        kind === 'missing' ? 'SecretNotFound' : 'ServiceUnavailable',
+        kind === 'missing' ? 404 : 503,
+      ),
+    ).toEqual(
+      kind === 'missing'
+        ? { _tag: 'SecretNotFound', message: 'Secret not found.' }
+        : { _tag: 'ServiceUnavailable' },
+    );
+  },
+);
 it.each(['missing', 'mismatch', 'corrupt'])(
   'E10/E19: %s key/envelope fails without value or audit',
   async (kind) => {
