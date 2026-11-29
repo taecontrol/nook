@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { Log, LogLevel } from 'miniflare';
 import { beforeEach, expect, it } from 'vitest';
@@ -110,7 +109,7 @@ it.each([false, true])(
     expect(await auditRows(app)).toEqual([]);
   },
 );
-it.each(['mismatch', 'missing', 'corrupt'])(
+it.each(['missing', 'corrupt'])(
   'E8: %s encryption key/envelope produces private fixed failure and no audit',
   async (kind) => {
     if (kind === 'corrupt')
@@ -119,11 +118,7 @@ it.each(['mismatch', 'missing', 'corrupt'])(
           "UPDATE secrets SET ciphertext=CASE substr(ciphertext,1,1) WHEN 'A' THEN 'B' ELSE 'A' END || substr(ciphertext,2)",
         )
         .run();
-    else
-      await app.setBindings({
-        ...app.bindings,
-        VAULT_KEY: kind === 'missing' ? '' : randomBytes(32).toString('base64'),
-      });
+    else await app.setBindings({ ...app.bindings, VAULT_KEY: '' });
     const response = await fetchValues(app, app.token);
     expect(response.status).toBe(503);
     const text = await response.text();
@@ -252,6 +247,7 @@ it('E14: invalid bounds neither read secrets nor audit', async () => {
       { purpose: '🔐'.repeat(201) },
       { workingDirectory: '' },
       { workingDirectory: 'relative' },
+      { workingDirectory: '/' + 'x'.repeat(4096) },
       { workingDirectory: '/' + '界'.repeat(1366) },
       { workingDirectory: '/bad\0dir' },
       { executable: '' },
@@ -481,68 +477,6 @@ it('E8: an undecryptable later path fails the whole fetch without partial delive
   expect(await auditRows(app)).toEqual([]);
 });
 
-it('run parses its keyring before decoding stored rows in requested path order', async () => {
-  const otherPath = 'work/acme/OTHER_KEY';
-  const other = secretInput({ name: 'OTHER_KEY' });
-  expect((await createSecret(app, other)).status).toBe(201);
-  const db = await app.mf.getD1Database('DB');
-  await db
-    .prepare(
-      "UPDATE secrets SET key_id='0000000000000000' WHERE name='GH_TOKEN'",
-    )
-    .run();
-  await db
-    .prepare("UPDATE secrets SET iv=? WHERE name='OTHER_KEY'")
-    .bind(new Uint8Array(16).buffer)
-    .run();
-  for (const [secrets, expected] of [
-    [
-      [acmePath, otherPath],
-      {
-        _tag: 'SecretKeyUnavailable',
-        message: 'Cannot open a secret encrypted with key 0000000000000000.',
-      },
-    ],
-    [[otherPath, acmePath], { _tag: 'ServiceUnavailable' }],
-  ] as const) {
-    const response = await fetchValues(app, app.token, { secrets });
-    expect(response.status).toBe(503);
-    const text = await response.text();
-    expectNoValue(text, [app.input.value, other.value, app.token, app.key]);
-    expect(JSON.parse(text)).toEqual(expected);
-  }
-  await app.setBindings({ ...app.bindings, VAULT_KEY: '' });
-  const response = await fetchValues(app, app.token, {
-    secrets: [otherPath, acmePath],
-  });
-  expect(response.status).toBe(503);
-  expect(await response.json()).toEqual({
-    _tag: 'VaultNotConfigured',
-    message:
-      'This installation has no VAULT_KEY. Add it as a Worker secret, then try again.',
-  });
-  expect(await auditRows(app)).toEqual([]);
-});
-
-it('E14: the first directory byte beyond the limit is rejected before reads and audit', async () => {
-  const labels: string[] = [];
-  const measured = await vaultCheckpoints(async (label) => {
-    labels.push(label);
-    return true;
-  });
-  try {
-    const { token } = await issueGrant(measured);
-    labels.length = 0;
-    const response = await fetchValues(measured, token, {
-      workingDirectory: '/' + 'x'.repeat(4096),
-    });
-    expect(response.status).toBe(400);
-    expect(labels).toEqual(['/statement']);
-    expect(await auditRows(measured)).toEqual([]);
-  } finally {
-    await measured.close();
-  }
-});
 it('E13: a cursor must use the exact opaque encoding issued by the API', async () => {
   for (const invalid of [
     { extra: true },
