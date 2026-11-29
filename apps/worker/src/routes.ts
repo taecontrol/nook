@@ -48,7 +48,7 @@ export const wholeInstallationRoutes = endpoints(Api)
 const machineEndpoints = endpoints(MachineApi);
 export const machineRoutes = machineEndpoints.map(route);
 export const tokenRoutes = machineEndpoints.filter(requiresToken).map(route);
-export const noStoreRoutes = [
+export const secretValueRoutes = [
   route(Api.groups.vault.endpoints.reveal),
   route(MachineApi.groups.machine.endpoints.values),
 ];

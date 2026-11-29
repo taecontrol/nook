@@ -38,8 +38,8 @@ import {
   contractValidatesParams,
   machineRoutes,
   matches,
-  noStoreRoutes,
   ownerRoutes,
+  secretValueRoutes,
   tokenRoutes,
 } from './routes.ts';
 import { ownerVault } from './vault.ts';
@@ -231,7 +231,7 @@ function knownRoute(path: string, method: string) {
   return path === '/mcp' || matches(ownerRoutes, method, path);
 }
 function noStoreResponse(request: Request, url: URL, response: Response) {
-  if (matches(noStoreRoutes, request.method, url.pathname))
+  if (matches(secretValueRoutes, request.method, url.pathname))
     response.headers.set('Cache-Control', 'no-store');
   return response;
 }

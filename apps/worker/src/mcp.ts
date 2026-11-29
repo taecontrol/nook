@@ -111,11 +111,13 @@ export function mcpHandler(
   } = {},
 ) {
   const { grant, principal } = caller;
-  function execute<A extends Record<string, unknown>>(
-    operation: Effect.Effect<A, ToolError, D1Client.D1Client>,
+  function run<S, A extends Record<string, unknown>>(
+    store: Effect.Effect<S, ToolError, D1Client.D1Client>,
+    operation: (store: S) => Effect.Effect<A, ToolError, D1Client.D1Client>,
   ) {
     return Effect.runPromise(
-      operation.pipe(
+      store.pipe(
+        Effect.flatMap(operation),
         Effect.match({ onSuccess: success, onFailure: failure }),
         Effect.provide(D1Client.layer({ db })),
         Effect.catchCause(() =>
@@ -123,12 +125,6 @@ export function mcpHandler(
         ),
       ),
     );
-  }
-  function run<S, A extends Record<string, unknown>>(
-    store: Effect.Effect<S, ToolError, D1Client.D1Client>,
-    operation: (store: S) => Effect.Effect<A, ToolError, D1Client.D1Client>,
-  ) {
-    return execute(store.pipe(Effect.flatMap(operation)));
   }
   return createMcpHandler(({ requestInfo }) => {
     const server = new McpServer({ name: 'nook', version: '1.0.0' });
