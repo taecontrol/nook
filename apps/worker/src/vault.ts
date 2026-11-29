@@ -12,6 +12,7 @@ import {
   SecretExists,
   SecretNotFound,
   secretPath,
+  splitSecretPath,
   validatePurpose,
   validateSecretDescription,
   validateSecretName,
@@ -71,9 +72,7 @@ function validValue(input: CreateSecret | ReplaceSecret) {
 }
 function target(grant: BucketGrant, path: string, write = true) {
   return Effect.gen(function* () {
-    const separator = path.lastIndexOf('/');
-    const bucket = path.slice(0, separator);
-    const name = path.slice(separator + 1);
+    const { bucket, name } = splitSecretPath(path);
     yield* authorizeBucket(grant, bucket, write ? 'write' : 'read');
     yield* validName(name);
     return { bucket, name };
