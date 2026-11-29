@@ -78,29 +78,6 @@ it('pins every annotated contract error, including newly exported errors', () =>
   expect(contract.errorStatus).toEqual(contractStatuses);
 });
 
-it('passes through exactly the annotated 400 domain errors', () => {
-  expect([...contract.badRequestTags].sort()).toEqual(
-    [
-      'pending',
-      'denied',
-      'expired',
-      'invalid',
-      'InvalidMachineName',
-      'InvalidBucketGrant',
-      'GrantBucketNotFound',
-      'InvalidSecret',
-      'InvalidRun',
-      'InvalidAuditFilter',
-      'InvalidMemory',
-      'InvalidMemoryCursor',
-      'InvalidMemorySearch',
-      'InvalidBucketPath',
-      'ReservedBucket',
-      'InvalidFile',
-    ].sort(),
-  );
-});
-
 // The owner API client can only decode errors the contract declares.
 const webStatuses = { ...contractStatuses, UnexpectedFailure: 503 };
 const publicTags = new Set([

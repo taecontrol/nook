@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
-  matches,
   noStoreRoutes,
   ownerRoutes,
   type Route,
@@ -102,32 +101,6 @@ it('derives the owner gate and the machine token check from the contract', () =>
   ]);
 });
 
-it.each([
-  ['DELETE', '/api/memories/x', true],
-  ['DELETE', '/api/memories/x/y', false],
-  ['DELETE', '/api/buckets/work%2Facme', true],
-  ['DELETE', '/api/buckets/work/acme', false],
-  ['DELETE', '/api/buckets/', false],
-  ['DELETE', '/api/buckets', false],
-  ['GET', '/api/buckets/', false],
-  ['GET', '/API/BUCKETS', false],
-  ['HEAD', '/api/buckets', true],
-  ['HEAD', '/api/memories/x', true],
-  ['GET', '/api/memories/x/versions', true],
-  ['HEAD', '/api/memories/x/versions', true],
-  ['POST', '/api/memories/x/versions', false],
-  ['POST', '/api/memories/x', false],
-  ['GET', '/api/memories/x/y', false],
-  ['POST', '/api/secrets/work%2FKEY/reveal', true],
-  ['PUT', '/api/secrets/work%2FKEY/reveal', false],
-  ['POST', '/api/secrets/work/KEY/reveal', false],
-] as const)(
-  'matches %s %s against the owner routes: %s',
-  (method, path, known) => {
-    expect(matches(ownerRoutes, method, path)).toBe(known);
-  },
-);
-
 it('lets every owner endpoint past the gate and answers the rest with a JSON 404', async () => {
   const headers = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
   for (const { method, path } of ownerRoutes) {
@@ -143,15 +116,22 @@ it('lets every owner endpoint past the gate and answers the rest with a JSON 404
     ['GET', '/api/WHOAMI'],
     ['POST', '/api/whoami'],
     ['PATCH', '/api/buckets'],
+    ['DELETE', '/api/buckets'],
+    ['DELETE', '/api/buckets/'],
+    ['GET', '/api/buckets/'],
     ['GET', '/api/buckets/work'],
     ['DELETE', '/api/buckets/work/acme'],
     ['POST', '/api/machines'],
     ['GET', '/api/secrets/work%2FKEY'],
     ['GET', '/api/secrets/work%2FKEY/reveal'],
+    ['PUT', '/api/secrets/work%2FKEY/reveal'],
     ['DELETE', '/api/secrets/work%2FKEY/reveal'],
     ['POST', '/api/secrets/work/KEY/reveal'],
     ['POST', '/api/memories/search'],
+    ['POST', '/api/memories/x'],
+    ['POST', '/api/memories/x/versions'],
     ['GET', '/api/memories/x/y'],
+    ['DELETE', '/api/memories/x/y'],
   ]) {
     const response = await fetch(`${app.origin}${path}`, { method, headers });
     expect(response.status, `${method} ${path}`).toBe(404);
