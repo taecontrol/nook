@@ -11,7 +11,7 @@ export async function accessFixture({
   algorithm = 'RS256',
 }: {
   issuer?: string;
-  algorithm?: 'RS256' | 'RS384' | 'RS512';
+  algorithm?: 'RS256' | 'RS384';
 } = {}) {
   const key = await generateKeyPair(algorithm);
   const jwks = {

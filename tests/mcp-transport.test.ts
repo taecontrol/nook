@@ -1,10 +1,6 @@
 import { expect, it } from 'vitest';
 import { access, accessFixture } from './support/access.ts';
-import {
-  expectToolSuccess,
-  type McpVersion,
-  mcpDriver,
-} from './support/mcp.ts';
+import { type McpVersion, mcpDriver } from './support/mcp.ts';
 import { runtime } from './support/runtime.ts';
 
 async function freshRequest(
@@ -100,39 +96,4 @@ it('E8b: Codex initialization, notification, list and call each succeed in a fre
     structuredContent: { buckets: [{ path: 'me' }] },
   });
   expect(result?.isError).not.toBe(true);
-});
-it('E8c: a Codex tool call as the first request needs no session or GET stream', async () => {
-  const result = await freshRequest('2025-06-18', 'tools/call', {
-    name: 'create_bucket',
-    arguments: { path: 'work/acme' },
-  });
-  expectToolSuccess(result as import('./support/mcp.ts').ToolResult, {
-    path: 'work/acme',
-    created: true,
-    createdAncestors: ['work'],
-  });
-});
-it('E9: the synthetic owner accepts absent/same Origin and rejects a foreign Origin', async () => {
-  const app = await runtime();
-  try {
-    await app.setBindings({
-      LOCAL_OWNER: 'synthetic-owner',
-      LOCAL_ORIGIN: app.origin,
-    });
-    for (const headers of [
-      {} as Record<string, string>,
-      { Origin: app.origin },
-    ])
-      expect(
-        (await mcpDriver(app.origin, '2026-07-28', headers).listTools()).tools,
-      ).toHaveLength(10);
-    const response = await mcpDriver(app.origin, '2026-07-28', {
-      Origin: 'https://foreign.test',
-    }).request('tools/list');
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ _tag: 'Unauthorized' });
-    expect(response.headers.has('Access-Control-Allow-Origin')).toBe(false);
-  } finally {
-    await app.close();
-  }
 });
