@@ -74,16 +74,6 @@ export function vaultCheckpointWorker(
 ) {
   return {
     async fetch(request: Request, env: { DB: D1Database }) {
-      if (
-        options.observeStatements &&
-        new URL(request.url).pathname === '/api/__test/request-facts'
-      )
-        return Response.json({
-          ip: request.headers.get('CF-Connecting-IP'),
-          country:
-            (request as Request & { cf?: { country?: string } }).cf?.country ??
-            null,
-        });
       if (observeRequests) {
         await checkpoint('request');
         const path = new URL(request.url).pathname;
