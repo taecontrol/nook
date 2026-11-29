@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
   matches,
+  noStoreRoutes,
   ownerRoutes,
   type Route,
-  revealRoute,
   tokenRoutes,
 } from '../apps/worker/src/routes.ts';
 import { MachineApi } from '../packages/contract/src/index.ts';
@@ -96,7 +96,10 @@ it('derives the owner gate and the machine token check from the contract', () =>
   expect(
     listed(machineRoutes).filter((entry) => !token.includes(entry)),
   ).toEqual(['POST /api/machine/authorizations', 'POST /api/machine/token']);
-  expect(listed([revealRoute])).toEqual(['POST /api/secrets/:path/reveal']);
+  expect(listed(noStoreRoutes)).toEqual([
+    'POST /api/secrets/:path/reveal',
+    'POST /api/machine/secrets/values',
+  ]);
 });
 
 it.each([
@@ -203,6 +206,38 @@ it('answers every token endpoint without Authorization with 401 before routing',
   ] as const) {
     const response = await fetch(`${app.origin}${path}`, { method });
     expect(response.status, `${method} ${path}`).toBe(status);
+  }
+});
+
+it('sets no-store on routed value responses while preserving method, path and early-denial boundaries', async () => {
+  const owner = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
+  const machine = { Authorization: 'Bearer synthetic-invalid-token' };
+  for (const [method, path, headers, status, cacheControl] of [
+    ['POST', '/api/secrets/work%2FKEY/reveal', owner, 404, 'no-store'],
+    ['GET', '/api/secrets/work%2FKEY/reveal', owner, 404, null],
+    ['HEAD', '/api/secrets/work%2FKEY/reveal', owner, 404, null],
+    ['POST', '/api/secrets/work%2FKEY/reveal/', owner, 404, null],
+    ['POST', '/api/secrets/work%2FKEY/reveal', {}, 401, null],
+    ['GET', '/api/secrets', owner, 200, null],
+    ['POST', '/api/machine/secrets/values', machine, 400, 'no-store'],
+    ['GET', '/api/machine/secrets/values', machine, 404, null],
+    ['HEAD', '/api/machine/secrets/values', machine, 404, null],
+    ['POST', '/api/machine/secrets/values/', machine, 404, null],
+    ['POST', '/api/machine/secrets/values', {}, 401, null],
+    [
+      'POST',
+      '/api/machine/secrets/values',
+      { ...machine, Origin: 'https://foreign.test' },
+      403,
+      null,
+    ],
+  ] as const) {
+    const response = await fetch(`${app.origin}${path}`, { method, headers });
+    expect(response.status, `${method} ${path}`).toBe(status);
+    expect(response.headers.get('Cache-Control'), `${method} ${path}`).toBe(
+      cacheControl,
+    );
+    await response.body?.cancel();
   }
 });
 
