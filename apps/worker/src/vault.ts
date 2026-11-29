@@ -214,7 +214,8 @@ export function ownerVault(binding = '', grant: BucketGrant = 'all') {
               unavailable,
             );
           if (!rows.length) return yield* Effect.fail(missingSecret());
-          const value = yield* openStoredSecret(binding, path, rows[0]);
+          const ring = yield* parseKeyring(binding);
+          const value = yield* openStoredSecret(ring, path, rows[0]);
           yield* audit.recordReveal(path, facts);
           return { value };
         }),
