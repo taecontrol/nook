@@ -10,6 +10,7 @@ import { access, accessFixture } from './support/access.ts';
 import { machineCreateInput } from './support/agent-create.ts';
 import { auditRows, runFixture, runInput } from './support/audit.ts';
 import { jsonRequest } from './support/authorizations.ts';
+import { memoryFixture, seedMemories } from './support/memory.ts';
 import { runtime, type TestRuntime } from './support/runtime.ts';
 import { secretRows } from './support/vault.ts';
 
@@ -142,6 +143,8 @@ it('lets every owner endpoint past the gate and answers the rest with a JSON 404
 
 it('serves HEAD on every owner read as the router serves GET', async () => {
   const headers = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
+  const memory = memoryFixture(1, { bucket: 'me' });
+  await seedMemories(app, [memory]);
   for (const [path, status] of [
     ['/api/whoami', 200],
     ['/api/buckets', 200],
@@ -151,8 +154,8 @@ it('serves HEAD on every owner read as the router serves GET', async () => {
     ['/api/memories/counts', 200],
     ['/api/memories/search', 400],
     ['/api/memories', 400],
-    ['/api/memories/x', 404],
-    ['/api/memories/x/versions', 404],
+    [`/api/memories/${memory.id}`, 200],
+    [`/api/memories/${memory.id}/versions`, 200],
     ['/api/unknown', 404],
   ] as const) {
     const response = await fetch(`${app.origin}${path}`, {

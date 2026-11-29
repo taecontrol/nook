@@ -264,7 +264,9 @@ it('E14: invalid bounds neither read secrets nor audit', async () => {
       labels.length = 0;
       const response = await fetchValues(measured, token, overrides);
       expect(response.status, JSON.stringify(overrides)).toBe(400);
-      expect(labels.filter((label) => label !== '/statement')).toEqual([]);
+      expect(labels, JSON.stringify(overrides)).toEqual(
+        typeof overrides.purpose === 'object' ? [] : ['/statement'],
+      );
       expectNoValue(await response.text(), [stored.value]);
     }
     expect(await auditRows(measured)).toEqual([]);

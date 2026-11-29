@@ -236,22 +236,25 @@ describe('E1 / installation E5: Access identity through HTTP to the built Worker
     expect(await response.json()).toEqual({ email: access.OWNER_EMAIL });
     expect(rejectionLines([output]).length).toBe(0);
   });
-  it('denies a correctly signed RS384 assertion with matching claims and JWKS', async () => {
-    const alternate = await accessFixture({ algorithm: 'RS384' });
-    const isolate = await loggedRuntime({
-      bindings: access,
-      outboundService: alternate.outboundService,
-    });
-    try {
-      await expectRejection(
-        isolate,
-        await alternate.assertion(),
-        'algorithm-not-allowed',
-      );
-    } finally {
-      await isolate.close();
-    }
-  });
+  it.each(['RS384', 'RS512'] as const)(
+    'denies a correctly signed %s assertion with matching claims and JWKS',
+    async (algorithm) => {
+      const alternate = await accessFixture({ algorithm });
+      const isolate = await loggedRuntime({
+        bindings: access,
+        outboundService: alternate.outboundService,
+      });
+      try {
+        await expectRejection(
+          isolate,
+          await alternate.assertion(),
+          'algorithm-not-allowed',
+        );
+      } finally {
+        await isolate.close();
+      }
+    },
+  );
   it('denies an HTTP issuer even when its assertion and JWKS match', async () => {
     const insecureIssuer = 'http://access.nook.test';
     const insecure = await accessFixture({ issuer: insecureIssuer });
