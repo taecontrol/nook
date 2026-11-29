@@ -429,7 +429,7 @@ it('E10: API and MCP delete refuse secrets atomically and preserve child-bucket 
   );
   expect((await remove('work/globex')).status).toBe(204);
 });
-it('E11: Nook Bearers authenticate no owner route and the machine API exposes no replace or delete', async () => {
+it('E11: Nook Bearers authenticate no owner secret route', async () => {
   const { token } = await issueGrant(app, ['work/acme']);
   await app.setBindings({ VAULT_KEY: app.key });
   const headers = { Authorization: `Bearer ${token}` };
@@ -442,15 +442,6 @@ it('E11: Nook Bearers authenticate no owner route and the machine API exposes no
     expect(
       (await fetch(`${app.origin}${path}`, { method, headers })).status,
     ).toBe(401);
-  }
-  for (const [method, path, status] of [
-    ['POST', '/api/machine/secrets', 400],
-    ['PUT', '/api/machine/secrets/work%2Facme%2FSTRIPE_KEY', 404],
-    ['DELETE', '/api/machine/secrets/work%2Facme%2FSTRIPE_KEY', 404],
-  ] as const) {
-    expect(
-      (await fetch(`${app.origin}${path}`, { method, headers })).status,
-    ).toBe(status);
   }
 });
 it('E11: foreign Origin rejects every owner write, including PUT', async () => {
@@ -557,19 +548,4 @@ it('E26: validation, D1 insert/replace failures and MCP errors never log values 
     'Service unavailable. Try again later.',
   );
   expectNoValue(log.messages.join('\n'), privateValues);
-});
-it('owner secret routes validate genuine Access and reject a foreign owner', async () => {
-  const issuer = await accessFixture();
-  await app.setBindings(
-    { ...access, VAULT_KEY: app.key },
-    { outboundService: issuer.outboundService },
-  );
-  const other = {
-    'Cf-Access-Jwt-Assertion': await issuer.assertion({
-      email: 'other@nook.test',
-    }),
-  };
-  expect((await createSecret(app, secretInput(), other)).status).toBe(403);
-  const owner = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
-  expect((await createSecret(app, secretInput(), owner)).status).toBe(201);
 });

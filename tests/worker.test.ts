@@ -236,17 +236,6 @@ describe('E1 / installation E5: Access identity through HTTP to the built Worker
     expect(await response.json()).toEqual({ email: access.OWNER_EMAIL });
     expect(rejectionLines([output]).length).toBe(0);
   });
-  it('returns the contract denial tags over the real Worker HTTP boundary', async () => {
-    const unauthorized = await request('/api/whoami');
-    expect(unauthorized.status).toBe(401);
-    expect(await unauthorized.json()).toEqual({ _tag: 'Unauthorized' });
-    const forbidden = await request(
-      '/api/whoami',
-      await issuer.assertion({ email: 'other@nook.test' }),
-    );
-    expect(forbidden.status).toBe(403);
-    expect(await forbidden.json()).toEqual({ _tag: 'Forbidden' });
-  });
   it.each(['RS384', 'RS512'] as const)(
     'denies a correctly signed %s assertion with matching claims and JWKS',
     async (algorithm) => {

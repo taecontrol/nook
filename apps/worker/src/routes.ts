@@ -48,7 +48,10 @@ export const wholeInstallationRoutes = endpoints(Api)
 const machineEndpoints = endpoints(MachineApi);
 export const machineRoutes = machineEndpoints.map(route);
 export const tokenRoutes = machineEndpoints.filter(requiresToken).map(route);
-export const revealRoute = route(Api.groups.vault.endpoints.reveal);
+export const secretValueRoutes = [
+  route(Api.groups.vault.endpoints.reveal),
+  route(MachineApi.groups.machine.endpoints.values),
+];
 export const fileRoutes = [
   route(Api.groups.memories.endpoints.downloadFile),
   route(MachineApi.groups.machine.endpoints.attachFile),

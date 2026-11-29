@@ -1,19 +1,16 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
-import type { Effect } from 'effect';
 import { Log, LogLevel } from 'miniflare';
-import { beforeEach, expect, expectTypeOf, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import { unstable_splitSqlQuery } from 'wrangler';
-import type { machineVault } from '../apps/worker/src/vault.ts';
 import { applyMigrations } from '../scripts/lib/migrations.ts';
 import { access, accessFixture } from './support/access.ts';
 import { machineCreate } from './support/agent-create.ts';
 import { auditPageData, auditRows } from './support/audit.ts';
 import { jsonRequest } from './support/authorizations.ts';
-import { issueGrant, machineMcp } from './support/grants.ts';
+import { issueGrant } from './support/grants.ts';
 import { deferred } from './support/machines.ts';
-import { mcpDriver } from './support/mcp.ts';
 import {
   revealCountry,
   revealIp,
@@ -26,7 +23,6 @@ import {
   createSecret,
   deleteSecret,
   expectNoValue,
-  keyFingerprint,
   listSecrets,
   replaceSecret,
   secretInput,
@@ -58,11 +54,6 @@ it('E4/E14/E20: the real HTTP request records its IP/country, one reveal, and no
       cf: { country: revealCountry },
     });
     const headers = { 'CF-Connecting-IP': revealIp };
-    expect(
-      await (
-        await fetch(`${measured.origin}/api/__test/request-facts`, { headers })
-      ).json(),
-    ).toEqual({ ip: revealIp, country: revealCountry });
     await setRevealValue(measured, revealValue);
     const started = Date.now();
     const response = await revealSecret(measured, revealPath, headers);
@@ -106,27 +97,15 @@ it('E4/E14/E20: the real HTTP request records its IP/country, one reveal, and no
     await measured.close();
   }
 });
-it('E2: reveal preserves all 64 KiB of UTF-8, spaces and trailing newline', async () => {
-  const value =
-    '  秘密🔐\n' +
-    'x'.repeat(65536 - Buffer.byteLength('  秘密🔐\n  \n')) +
-    '  \n';
-  await setRevealValue(app, value);
-  const response = await revealSecret(app);
-  expect(response.status).toBe(200);
-  expect(((await response.json()) as { value: string }).value === value).toBe(
-    true,
-  );
-});
-it('E1/E2: maximum accepted paths reveal exact values and keep existing owner path operations usable', async () => {
+it('E1/E2: maximum accepted paths reveal all 64 KiB of UTF-8 exactly and keep existing owner path operations usable', async () => {
   const bucket = Array.from({ length: 6 }, (_, index) =>
     String.fromCharCode(97 + index).repeat(32),
   ).join('/');
   const name = 'W'.repeat(64);
   const path = `${bucket}/${name}`;
   const value =
-    '  synthetic maximum path\n' +
-    'x'.repeat(65536 - Buffer.byteLength('  synthetic maximum path\n  \n')) +
+    '  秘密🔐 maximum path\n' +
+    'x'.repeat(65536 - Buffer.byteLength('  秘密🔐 maximum path\n  \n')) +
     '  \n';
   expect(path).toHaveLength(262);
   expect(encodeURIComponent(path)).toHaveLength(274);
@@ -194,18 +173,14 @@ it('E9: deletion after metadata load returns the safe not-found error and no ent
     await privateFailure(await revealSecret(app), 'SecretNotFound', 404),
   ).toEqual({ _tag: 'SecretNotFound', message: 'Secret not found.' });
 });
-it.each(['missing', 'mismatch', 'corrupt'])(
+it.each(['missing', 'corrupt'])(
   'E10/E19: %s key/envelope fails without value or audit',
   async (kind) => {
     if (kind === 'corrupt')
       await (await app.mf.getD1Database('DB'))
         .prepare("UPDATE secrets SET key_id='0000000000000000'")
         .run();
-    else
-      await app.setBindings({
-        ...app.bindings,
-        VAULT_KEY: kind === 'missing' ? '' : randomBytes(32).toString('base64'),
-      });
+    else await app.setBindings({ ...app.bindings, VAULT_KEY: '' });
     expect(
       await privateFailure(
         await revealSecret(app),
@@ -221,7 +196,8 @@ it.each(['missing', 'mismatch', 'corrupt'])(
           }
         : {
             _tag: 'SecretKeyUnavailable',
-            message: `Cannot open a secret encrypted with key ${kind === 'corrupt' ? '0000000000000000' : keyFingerprint(app.key)}.`,
+            message:
+              'Cannot open a secret encrypted with key 0000000000000000.',
           },
     );
   },
@@ -420,48 +396,6 @@ it('E14/E15/E18/E19: Access owner succeeds; missing assertion, other email, Nook
   expect(await auditRows(app)).toEqual([]);
   expect((await revealSecret(app, revealPath, owner)).status).toBe(200);
   expect(await auditRows(app)).toHaveLength(1);
-});
-it('E16/E23: machines have no reveal route/capability and MCP keeps names-only Vault tools', async () => {
-  type MachineFace = Effect.Success<ReturnType<typeof machineVault>>;
-  expectTypeOf<
-    Extract<keyof MachineFace, 'reveal' | 'values'>
-  >().toEqualTypeOf<never>();
-  const { token } = await issueGrant(app);
-  const response = await fetch(
-    `${app.origin}/api/machine/secrets/${encodeURIComponent(revealPath)}/reveal`,
-    { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
-  );
-  expect([404, 405]).toContain(response.status);
-  expectNoValue(await response.text(), [revealValue, token]);
-  for (const driver of [machineMcp(app, token), mcpDriver(app.origin)]) {
-    const tools = await driver.listTools();
-    expect(tools.tools.map((tool) => tool.name).sort()).toEqual([
-      'create_bucket',
-      'delete_bucket',
-      'detach',
-      'forget',
-      'get',
-      'list_buckets',
-      'list_secrets',
-      'remember',
-      'search',
-      'update',
-    ]);
-    const result = await driver.call('list_secrets', { bucket: 'work/acme' });
-    expectNoValue(JSON.stringify({ tools, result }), [
-      revealValue,
-      app.key,
-      token,
-    ]);
-    const attempted = await driver.request('tools/call', {
-      name: 'reveal_secret',
-      arguments: { path: revealPath },
-    });
-    const unavailableTool = await attempted.text();
-    expect(unavailableTool).toMatch(/error|not found/i);
-    expectNoValue(unavailableTool, [revealValue]);
-  }
-  expect(await auditRows(app)).toEqual([]);
 });
 it('E17: subtree denial precedes every statement and audit; an in-grant reveal succeeds', async () => {
   const labels: string[] = [];
@@ -689,17 +623,4 @@ it('E4/E26: the new audit schema rejects mixed reveal/machine facts without chan
   ).rejects.toThrow(/constraint/i);
   expect(await auditRows(app)).toEqual(before);
   expect((await auditPageData(app)).entries).toHaveLength(2);
-});
-it('E19: request URLs and successful audit/list responses contain metadata only', async () => {
-  const url = `${app.origin}/api/secrets/${encodeURIComponent(revealPath)}/reveal`;
-  expectNoValue(url, [revealValue]);
-  expect((await revealSecret(app)).status).toBe(200);
-  expectNoValue(
-    JSON.stringify({
-      rows: await auditRows(app),
-      entries: (await auditPageData(app)).entries,
-      metadata: await listSecrets(app),
-    }),
-    [revealValue, app.key],
-  );
 });

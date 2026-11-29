@@ -6,7 +6,7 @@ import type {
 import { D1Client } from '@effect/sql-d1';
 import { Api, type BucketGrant, badRequestTags } from '@nook/contract';
 import { Effect, Layer } from 'effect';
-import { HttpRouter, HttpServer, HttpServerRequest } from 'effect/http';
+import { HttpRouter, HttpServer } from 'effect/http';
 import { HttpApiBuilder } from 'effect/http-api';
 import { ownerApprovals } from './approvals.ts';
 import { askFirstStore } from './ask-first.ts';
@@ -39,7 +39,7 @@ import {
   machineRoutes,
   matches,
   ownerRoutes,
-  revealRoute,
+  secretValueRoutes,
   tokenRoutes,
 } from './routes.ts';
 import { ownerVault } from './vault.ts';
@@ -69,15 +69,14 @@ export function handlerForPrincipal(
             )
             .pipe(Effect.map(fileResponse)),
         )
-        .handle('forget', ({ params, query }) =>
-          Effect.gen(function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            return yield* store.forget(
+        .handle('forget', ({ params, query, request }) =>
+          store
+            .forget(
               { id: params.id, expectedVersion: query.expectedVersion },
               true,
               fileActor(request.source as Request),
-            );
-          }).pipe(Effect.asVoid),
+            )
+            .pipe(Effect.asVoid),
         )
         .handle('history', ({ params, query }) =>
           store.history(params.id, query.before),
@@ -91,7 +90,7 @@ export function handlerForPrincipal(
         )
         .handle('get', ({ params }) => store.get(params.id));
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const buckets = HttpApiBuilder.group(Api, 'buckets', (handlers) =>
     Effect.gen(function* () {
       const store = yield* bucketOperations;
@@ -100,7 +99,7 @@ export function handlerForPrincipal(
         .handle('create', ({ payload }) => store.create(grant, payload.path))
         .handle('delete', ({ params }) => store.delete(grant, params.path));
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const machines = HttpApiBuilder.group(Api, 'machines', (handlers) =>
     Effect.gen(function* () {
       const store = yield* machineOperations;
@@ -111,19 +110,13 @@ export function handlerForPrincipal(
         )
         .handle('revoke', ({ params }) => store.revoke(params.id));
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const vault = HttpApiBuilder.group(Api, 'vault', (handlers) =>
     Effect.gen(function* () {
       const store = yield* ownerVault(vaultKey, grant);
       return handlers
-        .handle('reveal', ({ params }) =>
-          Effect.gen(function* () {
-            const request = yield* HttpServerRequest.HttpServerRequest;
-            return yield* store.reveal(
-              params.path,
-              ownerFacts(request.source as Request),
-            );
-          }),
+        .handle('reveal', ({ params, request }) =>
+          store.reveal(params.path, ownerFacts(request.source as Request)),
         )
         .handle('list', () => store.listAll())
         .handle('create', ({ payload }) => store.create(payload))
@@ -134,13 +127,13 @@ export function handlerForPrincipal(
           store.remove(params.path, query.version),
         );
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const audit = HttpApiBuilder.group(Api, 'audit', (handlers) =>
     Effect.gen(function* () {
       const store = yield* auditStore;
       return handlers.handle('list', ({ query }) => store.list(query));
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const askFirst = HttpApiBuilder.group(Api, 'askFirst', (handlers) =>
     Effect.gen(function* () {
       const store = yield* askFirstStore;
@@ -149,7 +142,7 @@ export function handlerForPrincipal(
         .handle('put', ({ params }) => store.put(params))
         .handle('remove', ({ params }) => store.remove(params));
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const approvals = HttpApiBuilder.group(Api, 'approvals', (handlers) =>
     Effect.gen(function* () {
       const store = yield* ownerApprovals;
@@ -171,7 +164,7 @@ export function handlerForPrincipal(
           ),
         );
     }),
-  ).pipe(Layer.provide(D1Client.layer({ db })));
+  );
   const routes = HttpApiBuilder.layer(Api).pipe(
     Layer.provide([
       session,
@@ -183,6 +176,7 @@ export function handlerForPrincipal(
       askFirst,
       approvals,
     ]),
+    Layer.provide(D1Client.layer({ db })),
     Layer.provide(wholeInstallationGuard(grant)),
     Layer.provide(HttpServer.layerServices),
   );
@@ -235,6 +229,11 @@ function foreignOrigin(request: Request, url: URL) {
 }
 function knownRoute(path: string, method: string) {
   return path === '/mcp' || matches(ownerRoutes, method, path);
+}
+function noStoreResponse(request: Request, url: URL, response: Response) {
+  if (matches(secretValueRoutes, request.method, url.pathname))
+    response.headers.set('Cache-Control', 'no-store');
+  return response;
 }
 const routesFor = singleEntryCache(
   ([db, origin, vaultKey]: [D1Database, string, string], files) => ({
@@ -322,9 +321,7 @@ async function machineRequest(
     vaultKey,
     bindings,
   );
-  if (url.pathname === '/api/machine/secrets/values')
-    response.headers.set('Cache-Control', 'no-store');
-  return response;
+  return noStoreResponse(request, url, response);
 }
 async function ownerRequest(
   request: Request,
@@ -356,9 +353,7 @@ async function ownerRequest(
       env,
     )(request, ctx),
   );
-  if (matches([revealRoute], request.method, url.pathname))
-    response.headers.set('Cache-Control', 'no-store');
-  return response;
+  return noStoreResponse(request, url, response);
 }
 export default {
   async fetch(

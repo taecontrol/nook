@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import {
-  matches,
   ownerRoutes,
   type Route,
-  revealRoute,
+  secretValueRoutes,
   tokenRoutes,
 } from '../apps/worker/src/routes.ts';
 import { MachineApi } from '../packages/contract/src/index.ts';
@@ -11,6 +10,7 @@ import { access, accessFixture } from './support/access.ts';
 import { machineCreateInput } from './support/agent-create.ts';
 import { auditRows, runFixture, runInput } from './support/audit.ts';
 import { jsonRequest } from './support/authorizations.ts';
+import { memoryFixture, seedMemories } from './support/memory.ts';
 import { runtime, type TestRuntime } from './support/runtime.ts';
 import { secretRows } from './support/vault.ts';
 
@@ -96,34 +96,11 @@ it('derives the owner gate and the machine token check from the contract', () =>
   expect(
     listed(machineRoutes).filter((entry) => !token.includes(entry)),
   ).toEqual(['POST /api/machine/authorizations', 'POST /api/machine/token']);
-  expect(listed([revealRoute])).toEqual(['POST /api/secrets/:path/reveal']);
+  expect(listed(secretValueRoutes)).toEqual([
+    'POST /api/secrets/:path/reveal',
+    'POST /api/machine/secrets/values',
+  ]);
 });
-
-it.each([
-  ['DELETE', '/api/memories/x', true],
-  ['DELETE', '/api/memories/x/y', false],
-  ['DELETE', '/api/buckets/work%2Facme', true],
-  ['DELETE', '/api/buckets/work/acme', false],
-  ['DELETE', '/api/buckets/', false],
-  ['DELETE', '/api/buckets', false],
-  ['GET', '/api/buckets/', false],
-  ['GET', '/API/BUCKETS', false],
-  ['HEAD', '/api/buckets', true],
-  ['HEAD', '/api/memories/x', true],
-  ['GET', '/api/memories/x/versions', true],
-  ['HEAD', '/api/memories/x/versions', true],
-  ['POST', '/api/memories/x/versions', false],
-  ['POST', '/api/memories/x', false],
-  ['GET', '/api/memories/x/y', false],
-  ['POST', '/api/secrets/work%2FKEY/reveal', true],
-  ['PUT', '/api/secrets/work%2FKEY/reveal', false],
-  ['POST', '/api/secrets/work/KEY/reveal', false],
-] as const)(
-  'matches %s %s against the owner routes: %s',
-  (method, path, known) => {
-    expect(matches(ownerRoutes, method, path)).toBe(known);
-  },
-);
 
 it('lets every owner endpoint past the gate and answers the rest with a JSON 404', async () => {
   const headers = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
@@ -140,15 +117,22 @@ it('lets every owner endpoint past the gate and answers the rest with a JSON 404
     ['GET', '/api/WHOAMI'],
     ['POST', '/api/whoami'],
     ['PATCH', '/api/buckets'],
+    ['DELETE', '/api/buckets'],
+    ['DELETE', '/api/buckets/'],
+    ['GET', '/api/buckets/'],
     ['GET', '/api/buckets/work'],
     ['DELETE', '/api/buckets/work/acme'],
     ['POST', '/api/machines'],
     ['GET', '/api/secrets/work%2FKEY'],
     ['GET', '/api/secrets/work%2FKEY/reveal'],
+    ['PUT', '/api/secrets/work%2FKEY/reveal'],
     ['DELETE', '/api/secrets/work%2FKEY/reveal'],
     ['POST', '/api/secrets/work/KEY/reveal'],
     ['POST', '/api/memories/search'],
+    ['POST', '/api/memories/x'],
+    ['POST', '/api/memories/x/versions'],
     ['GET', '/api/memories/x/y'],
+    ['DELETE', '/api/memories/x/y'],
   ]) {
     const response = await fetch(`${app.origin}${path}`, { method, headers });
     expect(response.status, `${method} ${path}`).toBe(404);
@@ -159,6 +143,8 @@ it('lets every owner endpoint past the gate and answers the rest with a JSON 404
 
 it('serves HEAD on every owner read as the router serves GET', async () => {
   const headers = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
+  const memory = memoryFixture(1, { bucket: 'me' });
+  await seedMemories(app, [memory]);
   for (const [path, status] of [
     ['/api/whoami', 200],
     ['/api/buckets', 200],
@@ -168,8 +154,8 @@ it('serves HEAD on every owner read as the router serves GET', async () => {
     ['/api/memories/counts', 200],
     ['/api/memories/search', 400],
     ['/api/memories', 400],
-    ['/api/memories/x', 404],
-    ['/api/memories/x/versions', 404],
+    [`/api/memories/${memory.id}`, 200],
+    [`/api/memories/${memory.id}/versions`, 200],
     ['/api/unknown', 404],
   ] as const) {
     const response = await fetch(`${app.origin}${path}`, {

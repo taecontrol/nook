@@ -1,8 +1,14 @@
-import { VaultNotConfigured } from '@nook/contract';
-import { Effect, Redacted } from 'effect';
+import { SecretKeyUnavailable, VaultNotConfigured } from '@nook/contract';
+import { Effect, Redacted, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
+import { unavailable } from './http-errors.ts';
 
-export type Envelope = { key_id: string; iv: string; ciphertext: string };
+const Envelope = Schema.Struct({
+  key_id: Schema.String,
+  iv: Schema.String,
+  ciphertext: Schema.String,
+});
+type Envelope = typeof Envelope.Type;
 type Keyring = { keyId: string; key: CryptoKey };
 function notConfigured() {
   return new VaultNotConfigured({
@@ -110,5 +116,19 @@ export function open(ring: Keyring, path: string, envelope: Envelope) {
       );
     },
     catch: () => new HttpApiError.ServiceUnavailable(),
+  });
+}
+export function openStoredSecret(ring: Keyring, path: string, row: unknown) {
+  return Effect.gen(function* () {
+    const envelope =
+      yield* Schema.decodeUnknownEffect(Envelope)(row).pipe(unavailable);
+    return yield* open(ring, path, envelope).pipe(
+      Effect.mapError(
+        () =>
+          new SecretKeyUnavailable({
+            message: `Cannot open a secret encrypted with key ${envelope.key_id}.`,
+          }),
+      ),
+    );
   });
 }

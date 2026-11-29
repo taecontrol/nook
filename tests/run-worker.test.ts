@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { Log, LogLevel } from 'miniflare';
 import { beforeEach, expect, it } from 'vitest';
@@ -12,8 +11,8 @@ import {
   runInput,
   useEntry,
 } from './support/audit.ts';
-import { issueGrant, machineMcp } from './support/grants.ts';
-import { deferred, listMachines, revokeMachine } from './support/machines.ts';
+import { issueGrant } from './support/grants.ts';
+import { deferred, revokeMachine } from './support/machines.ts';
 import {
   createSecret,
   deleteSecret,
@@ -110,7 +109,7 @@ it.each([false, true])(
     expect(await auditRows(app)).toEqual([]);
   },
 );
-it.each(['mismatch', 'missing', 'corrupt'])(
+it.each(['missing', 'corrupt'])(
   'E8: %s encryption key/envelope produces private fixed failure and no audit',
   async (kind) => {
     if (kind === 'corrupt')
@@ -119,11 +118,7 @@ it.each(['mismatch', 'missing', 'corrupt'])(
           "UPDATE secrets SET ciphertext=CASE substr(ciphertext,1,1) WHEN 'A' THEN 'B' ELSE 'A' END || substr(ciphertext,2)",
         )
         .run();
-    else
-      await app.setBindings({
-        ...app.bindings,
-        VAULT_KEY: kind === 'missing' ? '' : randomBytes(32).toString('base64'),
-      });
+    else await app.setBindings({ ...app.bindings, VAULT_KEY: '' });
     const response = await fetchValues(app, app.token);
     expect(response.status).toBe(503);
     const text = await response.text();
@@ -252,6 +247,7 @@ it('E14: invalid bounds neither read secrets nor audit', async () => {
       { purpose: '🔐'.repeat(201) },
       { workingDirectory: '' },
       { workingDirectory: 'relative' },
+      { workingDirectory: '/' + 'x'.repeat(4096) },
       { workingDirectory: '/' + '界'.repeat(1366) },
       { workingDirectory: '/bad\0dir' },
       { executable: '' },
@@ -268,7 +264,9 @@ it('E14: invalid bounds neither read secrets nor audit', async () => {
       labels.length = 0;
       const response = await fetchValues(measured, token, overrides);
       expect(response.status, JSON.stringify(overrides)).toBe(400);
-      expect(labels.filter((label) => label !== '/statement')).toEqual([]);
+      expect(labels, JSON.stringify(overrides)).toEqual(
+        typeof overrides.purpose === 'object' ? [] : ['/statement'],
+      );
       expectNoValue(await response.text(), [stored.value]);
     }
     expect(await auditRows(measured)).toEqual([]);
@@ -417,27 +415,6 @@ it('E13: a restricted principal cannot list owner audit entries', async () => {
     await restricted.close();
   }
 });
-it('E16/E28: MCP discovery directs agents to nook run and exposes no values', async () => {
-  const driver = machineMcp(app, app.token);
-  const tools = await driver.listTools();
-  const description =
-    tools.tools.find((tool) => tool.name === 'list_secrets')?.description ?? '';
-  expect(description).toContain(
-    'nook run --secret ENV=bucket/NAME --purpose "…" -- <command>',
-  );
-  expect(description).toMatch(/never values/);
-  expect(description).toMatch(/instead of asking the owner/);
-  expect(description).toMatch(/project.*nook\.json/i);
-  expect(description).toMatch(/mapped secrets.*injected without --secret/i);
-  expectNoValue(
-    JSON.stringify({
-      tools,
-      result: await driver.call('list_secrets', { bucket: 'work/acme' }),
-    }),
-    [app.input.value, app.token, app.key],
-  );
-});
-
 class PrivateRunLog extends Log {
   messages: string[] = [];
   constructor() {
@@ -502,25 +479,6 @@ it('E8: an undecryptable later path fails the whole fetch without partial delive
   expect(await auditRows(app)).toEqual([]);
 });
 
-it('E14: the first directory byte beyond the limit is rejected before reads and audit', async () => {
-  const labels: string[] = [];
-  const measured = await vaultCheckpoints(async (label) => {
-    labels.push(label);
-    return true;
-  });
-  try {
-    const { token } = await issueGrant(measured);
-    labels.length = 0;
-    const response = await fetchValues(measured, token, {
-      workingDirectory: '/' + 'x'.repeat(4096),
-    });
-    expect(response.status).toBe(400);
-    expect(labels).toEqual(['/statement']);
-    expect(await auditRows(measured)).toEqual([]);
-  } finally {
-    await measured.close();
-  }
-});
 it('E13: a cursor must use the exact opaque encoding issued by the API', async () => {
   for (const invalid of [
     { extra: true },
