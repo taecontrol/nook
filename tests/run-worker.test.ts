@@ -12,8 +12,8 @@ import {
   runInput,
   useEntry,
 } from './support/audit.ts';
-import { issueGrant, machineMcp } from './support/grants.ts';
-import { deferred, listMachines, revokeMachine } from './support/machines.ts';
+import { issueGrant } from './support/grants.ts';
+import { deferred, revokeMachine } from './support/machines.ts';
 import {
   createSecret,
   deleteSecret,
@@ -417,27 +417,6 @@ it('E13: a restricted principal cannot list owner audit entries', async () => {
     await restricted.close();
   }
 });
-it('E16/E28: MCP discovery directs agents to nook run and exposes no values', async () => {
-  const driver = machineMcp(app, app.token);
-  const tools = await driver.listTools();
-  const description =
-    tools.tools.find((tool) => tool.name === 'list_secrets')?.description ?? '';
-  expect(description).toContain(
-    'nook run --secret ENV=bucket/NAME --purpose "…" -- <command>',
-  );
-  expect(description).toMatch(/never values/);
-  expect(description).toMatch(/instead of asking the owner/);
-  expect(description).toMatch(/project.*nook\.json/i);
-  expect(description).toMatch(/mapped secrets.*injected without --secret/i);
-  expectNoValue(
-    JSON.stringify({
-      tools,
-      result: await driver.call('list_secrets', { bucket: 'work/acme' }),
-    }),
-    [app.input.value, app.token, app.key],
-  );
-});
-
 class PrivateRunLog extends Log {
   messages: string[] = [];
   constructor() {

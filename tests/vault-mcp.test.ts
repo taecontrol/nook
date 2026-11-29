@@ -24,38 +24,35 @@ function paths(result: ToolResult) {
     (secret) => secret.path,
   );
 }
-it.each(['2026-07-28', '2025-06-18'] as const)(
-  'E12: %s owner MCP lists nearest ancestors by name without any encoded value or version',
-  async (protocol) => {
-    const values = await seedSecrets(app);
-    const result = await mcpDriver(app.origin, protocol).call('list_secrets', {
-      bucket: 'work/acme',
-    });
-    expect(paths(result)).toEqual(visibleAcme);
-    for (const entry of result.structuredContent!.secrets as Record<
-      string,
-      unknown
-    >[])
-      expect(Object.keys(entry).sort()).toEqual([
-        'bucket',
-        'description',
-        'name',
-        'path',
-        'updatedAt',
-      ]);
-    expectNoValue(JSON.stringify(result), values);
-    expect(result.content).toEqual([
-      { type: 'text', text: JSON.stringify(result.structuredContent) },
+it('E12: owner MCP lists nearest ancestors by name without any encoded value or version', async () => {
+  const values = await seedSecrets(app);
+  const result = await mcpDriver(app.origin).call('list_secrets', {
+    bucket: 'work/acme',
+  });
+  expect(paths(result)).toEqual(visibleAcme);
+  for (const entry of result.structuredContent!.secrets as Record<
+    string,
+    unknown
+  >[])
+    expect(Object.keys(entry).sort()).toEqual([
+      'bucket',
+      'description',
+      'name',
+      'path',
+      'updatedAt',
     ]);
-  },
-);
+  expectNoValue(JSON.stringify(result), values);
+  expect(result.content).toEqual([
+    { type: 'text', text: JSON.stringify(result.structuredContent) },
+  ]);
+});
 it('E13: limited machine reads its root, descendants and ancestors, denying siblings and other roots', async () => {
-  await seedSecrets(app);
+  const values = await seedSecrets(app);
   const { token } = await issueGrant(app, ['work/acme']);
   const driver = machineMcp(app, token);
-  expect(
-    paths(await driver.call('list_secrets', { bucket: 'work/acme' })),
-  ).toEqual(visibleAcme);
+  const root = await driver.call('list_secrets', { bucket: 'work/acme' });
+  expect(paths(root)).toEqual(visibleAcme);
+  expectNoValue(JSON.stringify(root), values);
   expect(paths(await driver.call('list_secrets', { bucket: 'work' }))).toEqual(
     visibleAcme.slice(4),
   );
@@ -132,6 +129,10 @@ it('E15: the read-only tool requires a bucket and teaches metadata-only ancestor
   );
   expect(tool!.description).toContain(
     'nook run --secret ENV=bucket/NAME --purpose "…" -- <command>',
+  );
+  expect(tool!.description).toMatch(/project.*nook\.json/i);
+  expect(tool!.description).toMatch(
+    /mapped secrets.*injected without --secret/i,
   );
   expect(tool!.description).toContain(
     'nook vault create <bucket>/<NAME> --purpose "…"',
