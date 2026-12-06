@@ -288,7 +288,7 @@ The statement decorator sends only fixed checkpoint labels. One authentication s
 
 Audit consumes the same guarded metadata hooks as Vault, Buckets, and Machines. The pending-write regressions hold genuine writes before commit, advance the browser clock beyond cache freshness, navigate to Audit, and trigger focus. They require no extra metadata read before settlement. Vault cases then commit and lose all responses, fail metadata refresh, and return to Vault with the submission still unconfirmed; only a successful list may confirm it.
 
-URL search parameters remain plain strings for both Audit and Vault. Browser regressions create and use the valid buckets `123`, `1e3`, `true`, `false`, and `null` through the owner and machine APIs, then prove direct URLs, selection, and reload preserve the exact path. The valid `all` bucket also remains distinct from the All buckets control.
+URL search parameters remain plain strings for both Audit and Vault. Browser regressions create and use the valid buckets `1e3`, `false`, and `null` through the owner and machine APIs, then prove direct URLs, selection, and reload preserve the exact path. The valid `all` bucket also remains distinct from the All buckets control.
 
 ### Reported agent sessions
 

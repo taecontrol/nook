@@ -439,6 +439,31 @@ it('E22: genuine D1 load failure retries, and older-page failure keeps loaded en
     await visit.close();
   }
 });
+it('E22: an expired owner session on Audit asks the owner to sign in again', async () => {
+  const visit = await visitAudit(browser, {
+    configure: async (page) => {
+      await page.route('**/api/audit*', (route) =>
+        route.fulfill({
+          status: 401,
+          contentType: 'application/json',
+          body: JSON.stringify({ _tag: 'Unauthorized' }),
+        }),
+      );
+    },
+  });
+  try {
+    const failure = visit.page
+      .getByText('Couldn’t load audit entries', { exact: true })
+      .locator('..');
+    await failure.waitFor();
+    expect(await failure.innerText()).toContain(
+      'Your owner session expired. Sign in again, then try again.',
+    );
+    expect(await failure.innerText()).not.toContain('Request failed');
+  } finally {
+    await visit.close();
+  }
+});
 it('E23: pagination appends 25 without duplicates or gaps while new uses arrive', async () => {
   const visit = await visitAudit(browser, { count: 56 });
   try {
@@ -521,19 +546,22 @@ it('E24: Audit intent loads all four queries, filter pointer intent caches insta
     ).length;
     hold = true;
     await page.getByRole('option', { name: 'work/acme', exact: true }).click();
-    const acme = new Set(
-      (await auditRows(visit.app))
-        .filter((row) => row.bucket === 'work/acme')
-        .map((row) => String(row.id)),
-    );
+    const acme = (await auditRows(visit.app))
+      .filter(
+        (row) =>
+          row.bucket === 'work/acme' ||
+          String(row.bucket).startsWith('work/acme/'),
+      )
+      .slice(0, 25)
+      .map((row) => String(row.id));
+    expect(acme.length).toBeGreaterThan(1);
     await expect
-      .poll(async () => {
-        const shown = await auditEntries(page).evaluateAll((rows) =>
+      .poll(() =>
+        auditEntries(page).evaluateAll((rows) =>
           rows.map((row) => row.getAttribute('data-entry')),
-        );
-        return shown.length > 0 && shown.every((id) => acme.has(String(id)));
-      })
-      .toBe(true);
+        ),
+      )
+      .toEqual(acme);
     expect(
       await page.getByRole('status', { name: 'Loading audit entries' }).count(),
     ).toBe(0);
