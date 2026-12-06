@@ -28,6 +28,7 @@ import {
 import { Effect, Schema } from 'effect';
 import type { Fragment } from 'effect/sql/Statement';
 import { decodeBase64UrlText, encodeBase64UrlText } from './base64url.ts';
+import { insideBucket } from './bucket-sql.ts';
 import { unavailable } from './http-errors.ts';
 import type { OwnerFacts } from './owner-request.ts';
 
@@ -474,7 +475,7 @@ export const auditStore = Effect.gen(function* () {
         const sessionFilter =
           session !== undefined ? sql`agent_session = ${session}` : sql`1`;
         const rows =
-          yield* sql`SELECT * FROM audit_entries WHERE (${bucket} = '' OR bucket=${bucket} OR bucket LIKE ${`${bucket}/%`}) AND (${secret} = '' OR path = ${secret}) AND ${sessionFilter} AND ${boundary} ORDER BY at DESC, id DESC LIMIT 26`.pipe(
+          yield* sql`SELECT * FROM audit_entries WHERE (${bucket} = '' OR ${insideBucket(sql, sql`bucket`, bucket)}) AND (${secret} = '' OR path = ${secret}) AND ${sessionFilter} AND ${boundary} ORDER BY at DESC, id DESC LIMIT 26`.pipe(
             unavailable,
           );
         const decoded = yield* Schema.decodeUnknownEffect(Schema.Array(AnyRow))(

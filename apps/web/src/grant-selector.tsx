@@ -1,4 +1,9 @@
-import { canRead, canWrite, readOnlyText } from '@nook/contract';
+import {
+  canRead,
+  canWrite,
+  isInsideBucket,
+  readOnlyText,
+} from '@nook/contract';
 import { cn } from 'cn';
 import { CircleAlert } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -13,7 +18,7 @@ import type { GrantSelection } from './grant-selection';
 function rowAccess(selection: GrantSelection, path: string) {
   if (selection.all) return 'Included';
   if (selection.roots.includes(path)) return 'Write';
-  const parent = selection.roots.find((root) => path.startsWith(`${root}/`));
+  const parent = selection.roots.find((root) => isInsideBucket(path, root));
   if (parent) return `Via ${parent}`;
   return canRead(selection.grant, path) ? 'Read only' : 'Hidden';
 }

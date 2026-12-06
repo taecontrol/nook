@@ -1,4 +1,9 @@
-import { type Bucket, type BucketScope, bucketLineage } from '@nook/contract';
+import {
+  type Bucket,
+  type BucketScope,
+  bucketLineage,
+  isInsideBucket,
+} from '@nook/contract';
 import { Link } from '@tanstack/react-router';
 import { cn } from 'cn';
 import { ChevronRight, Dot, Hand } from 'lucide-react';
@@ -59,7 +64,9 @@ export function buildBucketTree(
 
 export function parentBuckets(paths: readonly string[]) {
   return new Set(
-    paths.filter((path) => paths.some((other) => other.startsWith(`${path}/`))),
+    paths.filter((path) =>
+      paths.some((other) => other !== path && isInsideBucket(other, path)),
+    ),
   );
 }
 

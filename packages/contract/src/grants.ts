@@ -10,18 +10,20 @@ export const BucketGrant = Schema.Union([
 ]);
 export type BucketGrant = typeof BucketGrant.Type;
 
-function inside(path: string, root: string) {
+export function isInsideBucket(path: string, root: string) {
   return path === root || path.startsWith(`${root}/`);
 }
 export function canRead(grant: BucketGrant, path: string): boolean {
   return (
     grant === 'all' ||
     path === RESERVED_BUCKET ||
-    grant.some((root) => inside(path, root) || inside(root, path))
+    grant.some(
+      (root) => isInsideBucket(path, root) || isInsideBucket(root, path),
+    )
   );
 }
 export function canWrite(grant: BucketGrant, path: string): boolean {
-  return grant === 'all' || grant.some((root) => inside(path, root));
+  return grant === 'all' || grant.some((root) => isInsideBucket(path, root));
 }
 export function readLineage(bucket: string) {
   const paths = bucketLineage(bucket).reverse();
@@ -40,7 +42,8 @@ export function normalizeGrant(grant: BucketGrant): BucketGrant {
   if (grant === 'all') return grant;
   const roots = [...new Set(grant)].sort();
   return roots.filter(
-    (path) => !roots.some((root) => path !== root && inside(path, root)),
+    (path) =>
+      !roots.some((root) => path !== root && isInsideBucket(path, root)),
   );
 }
 export function readOnlyBuckets(grant: BucketGrant): string[] {

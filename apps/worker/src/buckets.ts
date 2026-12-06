@@ -16,6 +16,7 @@ import {
 import { Effect, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
 import { type SqlClient, SqlSchema } from 'effect/sql';
+import { insideBucket } from './bucket-sql.ts';
 import { unavailable } from './http-errors.ts';
 
 const Row = Schema.Struct({ path: Schema.String, created_at: Schema.String });
@@ -82,14 +83,17 @@ export const bucketOperations = Effect.gen(function* () {
           return yield* Effect.fail(
             new ReservedBucket({ message: 'The me bucket cannot be deleted.' }),
           );
+        const hasChildren = sql`EXISTS (SELECT 1 FROM buckets child WHERE child.path <> ${path} AND ${insideBucket(sql, sql`child.path`, path)})`;
+        const hasSecrets = sql`EXISTS (SELECT 1 FROM secrets WHERE bucket = ${path})`;
+        const hasMemories = sql`EXISTS (SELECT 1 FROM memories WHERE bucket = ${path})`;
         const [removed, remaining] = yield* sql
           .batch([
-            sql`DELETE FROM buckets WHERE path = ${path} AND NOT EXISTS (SELECT 1 FROM buckets child WHERE substr(child.path, 1, length(${path}) + 1) = ${`${path}/`}) AND NOT EXISTS (SELECT 1 FROM secrets WHERE bucket = ${path}) AND NOT EXISTS (SELECT 1 FROM memories WHERE bucket = ${path}) RETURNING path`,
+            sql`DELETE FROM buckets WHERE path = ${path} AND NOT ${hasChildren} AND NOT ${hasSecrets} AND NOT ${hasMemories} RETURNING path`,
             sql<{
               has_children: number;
               has_secrets: number;
               has_memories: number;
-            }>`SELECT EXISTS (SELECT 1 FROM buckets child WHERE substr(child.path, 1, length(${path}) + 1) = ${`${path}/`}) AS has_children, EXISTS (SELECT 1 FROM secrets WHERE bucket=${path}) AS has_secrets, EXISTS (SELECT 1 FROM memories WHERE bucket=${path}) AS has_memories FROM buckets WHERE path = ${path}`,
+            }>`SELECT ${hasChildren} AS has_children, ${hasSecrets} AS has_secrets, ${hasMemories} AS has_memories FROM buckets WHERE path = ${path}`,
           ])
           .pipe(unavailable);
         if (removed.length) return;

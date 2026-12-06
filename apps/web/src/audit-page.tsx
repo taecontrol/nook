@@ -4,6 +4,7 @@ import {
   type FileAuditEntry,
   isApprovalAuditEntry,
   isFileAuditEntry,
+  isInsideBucket,
 } from '@nook/contract';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
@@ -55,8 +56,8 @@ import { useSecretList } from './vault-api';
 
 const allBuckets = '*';
 
-function inBucket(path: string, bucket?: string) {
-  return !bucket || path.startsWith(`${bucket}/`);
+function secretInBucket(path: string, bucket?: string) {
+  return !bucket || (path !== bucket && isInsideBucket(path, bucket));
 }
 
 function filterPaths(
@@ -101,14 +102,16 @@ function Filters({
     secrets,
     entries.flatMap((entry) => (isFileAuditEntry(entry) ? [] : [entry.path])),
     filters.secret,
-  ).filter((path) => path === filters.secret || inBucket(path, filters.bucket));
+  ).filter(
+    (path) => path === filters.secret || secretInBucket(path, filters.bucket),
+  );
   const changeBucket = (value: string): AuditFilters => {
     const bucket = value === allBuckets ? undefined : value;
     return {
       bucket,
       session: filters.session,
       secret:
-        filters.secret && inBucket(filters.secret, bucket)
+        filters.secret && secretInBucket(filters.secret, bucket)
           ? filters.secret
           : undefined,
     };
