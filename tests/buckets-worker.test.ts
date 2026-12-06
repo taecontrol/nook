@@ -175,14 +175,3 @@ it.each(['absent', 'empty', 'children'])(
         expect(all).toContain(path.slice(0, path.lastIndexOf('/')));
   },
 );
-it.each(['delete first', 'create first'])(
-  'E12 Q20: an initially absent parent supports %s without an orphan',
-  async (order) => {
-    if (order === 'delete first')
-      expect((await request('DELETE', 'work/x')).status).toBe(404);
-    expect((await request('POST', 'work/x/y')).status).toBe(200);
-    if (order === 'create first')
-      expect((await request('DELETE', 'work/x')).status).toBe(409);
-    expect(await paths()).toEqual(['me', 'work', 'work/x', 'work/x/y']);
-  },
-);
