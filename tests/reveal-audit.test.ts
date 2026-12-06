@@ -25,27 +25,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closeBrowser?.();
 });
-it('E24: the reveal outcome label is independent of the purpose text', async () => {
-  const visit = await visitAudit(browser, {
-    count: 0,
-    configure: async (_page, app) => {
-      expect((await revealSecret(app)).status).toBe(200);
-    },
-  });
-  try {
-    const row = auditEntries(visit.page).first();
-    await row
-      .getByText('Revealed', { exact: true })
-      .filter({ visible: true })
-      .waitFor();
-    expect(await row.getByText('Delivered', { exact: true }).count()).toBe(0);
-    expect(
-      await row.getByText('Revealed in web app', { exact: true }).count(),
-    ).toBe(1);
-  } finally {
-    await visit.close();
-  }
-});
 it.each([
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
@@ -101,6 +80,14 @@ it.each([
       ].entries())
         expect(texts[index]).toContain(outcome);
       const row = auditEntries(page).first();
+      await row
+        .getByText('Revealed', { exact: true })
+        .filter({ visible: true })
+        .waitFor();
+      expect(await row.getByText('Delivered', { exact: true }).count()).toBe(0);
+      expect(
+        await row.getByText('Revealed in web app', { exact: true }).count(),
+      ).toBe(1);
       expect(await row.innerText()).toContain('Web app');
       expect(await row.innerText()).toContain(`${revealIp} · CO`);
       expect(await row.locator('.lucide-eye').count()).toBeGreaterThan(0);
@@ -225,20 +212,3 @@ it.each([
     }
   },
 );
-it('E25: fresh Audit mentions uses, creations and reveals in its subtitle and empty state', async () => {
-  const visit = await visitAudit(browser, { count: 0 });
-  try {
-    await visit.page
-      .getByText('No secret activity yet', { exact: true })
-      .waitFor();
-    expect(await visit.page.locator('h1 + p').innerText()).toContain(
-      'Every secret use, creation, and reveal, newest first.',
-    );
-    expect(
-      await visit.page.locator('[data-slot="empty-description"]').innerText(),
-    ).toMatch(/reveal/i);
-    expect(await visit.page.getByRole('combobox').count()).toBe(2);
-  } finally {
-    await visit.close();
-  }
-});

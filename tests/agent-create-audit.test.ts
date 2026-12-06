@@ -128,6 +128,9 @@ it('E23: fresh Audit explains uses and creations without adding a kind control',
     expect(
       await page.locator('[data-slot="empty-description"]').innerText(),
     ).toContain('nook vault create');
+    expect(
+      await page.locator('[data-slot="empty-description"]').innerText(),
+    ).toMatch(/reveal/i);
     expect(await page.getByRole('combobox').count()).toBe(2);
     expect(
       await page

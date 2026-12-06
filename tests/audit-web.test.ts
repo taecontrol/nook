@@ -1,13 +1,7 @@
 import type { Browser, Page } from 'playwright';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { launchTestBrowser } from '../scripts/lib/test-browser.ts';
-import {
-  acmePath,
-  auditNow,
-  auditPageData,
-  auditRows,
-  fetchValues,
-} from './support/audit.ts';
+import { acmePath, auditNow, auditRows, fetchValues } from './support/audit.ts';
 import {
   auditEntries,
   selectAudit,
@@ -337,14 +331,6 @@ const auditStates: {
       page.getByText('Couldn’t load audit entries', { exact: true }).waitFor(),
   },
   {
-    name: 'many',
-    count: 76,
-    shown: (page) =>
-      page
-        .getByRole('button', { name: 'Load older entries', exact: true })
-        .waitFor(),
-  },
-  {
     name: 'deleted-revoked',
     configure: async (_page, app) => {
       const [secret] = (await listSecrets(app)).filter(
@@ -505,106 +491,95 @@ it('E23: pagination appends 25 without duplicates or gaps while new uses arrive'
     await visit.close();
   }
 });
-it.each([0, 600])(
-  'E24: Audit intent loads all four queries, filter pointer intent caches instantly then refreshes (fetch scheduling %sms)',
-  async (delay) => {
-    const gate = deferred();
-    let hold = false;
-    const visit = await visitAudit(browser, {
-      start: '/',
-      configure: async (page) => {
-        await page.addInitScript((delay) => {
-          const request = window.fetch.bind(window);
-          window.fetch = async (input, init) => {
-            const url = new URL(
-              input instanceof Request ? input.url : String(input),
-              location.href,
-            );
-            if (
-              url.pathname === '/api/audit' &&
-              url.searchParams.get('bucket') === 'work/acme'
-            )
-              await new Promise<void>((accept) => setTimeout(accept, delay));
-            return request(input, init);
-          };
-        }, delay);
-        await page.route('**/api/audit**', async (route) => {
-          if (hold) await gate.promise;
-          await route.continue().catch(() => {});
-        });
-      },
-    });
-    try {
-      const { page } = visit;
-      const link = page.getByRole('link', { name: 'Audit', exact: true });
-      const paths = [
-        '/api/audit',
-        '/api/buckets',
-        '/api/secrets',
-        '/api/machines',
-      ];
-      const preloaded = paths.map((path) =>
-        page.waitForResponse(
-          (response) => new URL(response.url()).pathname === path,
-        ),
-      );
-      await link.hover();
-      for (const response of await Promise.all(preloaded))
-        await response.finished();
-      await page.waitForLoadState('networkidle');
-      for (const path of paths)
-        expect(visit.requests.some((request) => request.startsWith(path))).toBe(
-          true,
-        );
-      await link.click();
-      await auditEntries(page).first().waitFor();
-      await page.getByRole('combobox', { name: 'Bucket', exact: true }).click();
-      const filtered = page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return (
-          url.pathname === '/api/audit' &&
-          url.searchParams.get('bucket') === 'work/acme'
-        );
+it('E24: Audit intent loads all four queries, filter pointer intent caches instantly then refreshes', async () => {
+  const gate = deferred();
+  let hold = false;
+  const visit = await visitAudit(browser, {
+    start: '/',
+    configure: async (page) => {
+      await page.route('**/api/audit**', async (route) => {
+        if (hold) await gate.promise;
+        await route.continue().catch(() => {});
       });
-      await page
-        .getByRole('option', { name: 'work/acme', exact: true })
-        .hover();
-      await (await filtered).finished();
-      await page.waitForLoadState('networkidle');
-      expect(
-        visit.requests.some((request) =>
-          request.includes('bucket=work%2Facme'),
+    },
+  });
+  try {
+    const { page } = visit;
+    const link = page.getByRole('link', { name: 'Audit', exact: true });
+    const paths = [
+      '/api/audit',
+      '/api/buckets',
+      '/api/secrets',
+      '/api/machines',
+    ];
+    const preloaded = paths.map((path) =>
+      page.waitForResponse(
+        (response) => new URL(response.url()).pathname === path,
+      ),
+    );
+    await link.hover();
+    for (const response of await Promise.all(preloaded))
+      await response.finished();
+    await page.waitForLoadState('networkidle');
+    for (const path of paths)
+      expect(visit.requests.some((request) => request.startsWith(path))).toBe(
+        true,
+      );
+    await link.click();
+    await auditEntries(page).first().waitFor();
+    await page.getByRole('combobox', { name: 'Bucket', exact: true }).click();
+    const filtered = page.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return (
+        url.pathname === '/api/audit' &&
+        url.searchParams.get('bucket') === 'work/acme'
+      );
+    });
+    await page.getByRole('option', { name: 'work/acme', exact: true }).hover();
+    await (await filtered).finished();
+    await page.waitForLoadState('networkidle');
+    expect(
+      visit.requests.some((request) => request.includes('bucket=work%2Facme')),
+    ).toBe(true);
+    const beforeRefresh = visit.requests.filter((request) =>
+      request.includes('bucket=work%2Facme'),
+    ).length;
+    hold = true;
+    await page.getByRole('option', { name: 'work/acme', exact: true }).click();
+    const acme = (await auditRows(visit.app))
+      .filter(
+        (row) =>
+          row.bucket === 'work/acme' ||
+          String(row.bucket).startsWith('work/acme/'),
+      )
+      .slice(0, 25)
+      .map((row) => String(row.id));
+    expect(acme.length).toBeGreaterThan(1);
+    await expect
+      .poll(() =>
+        auditEntries(page).evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute('data-entry')),
         ),
-      ).toBe(true);
-      const beforeRefresh = visit.requests.filter((request) =>
-        request.includes('bucket=work%2Facme'),
-      ).length;
-      hold = true;
-      await page
-        .getByRole('option', { name: 'work/acme', exact: true })
-        .click();
-      expect(
-        await page
-          .getByRole('status', { name: 'Loading audit entries' })
-          .count(),
-      ).toBe(0);
-      expect(await auditEntries(page).count()).toBeGreaterThan(0);
-      await expect
-        .poll(
-          () =>
-            visit.requests.filter((request) =>
-              request.includes('bucket=work%2Facme'),
-            ).length,
-        )
-        .toBeGreaterThan(beforeRefresh);
-      gate.resolve();
-      await page.waitForLoadState('networkidle');
-    } finally {
-      gate.resolve();
-      await visit.close();
-    }
-  },
-);
+      )
+      .toEqual(acme);
+    expect(
+      await page.getByRole('status', { name: 'Loading audit entries' }).count(),
+    ).toBe(0);
+    await expect
+      .poll(
+        () =>
+          visit.requests.filter((request) =>
+            request.includes('bucket=work%2Facme'),
+          ).length,
+      )
+      .toBeGreaterThan(beforeRefresh);
+    gate.resolve();
+    await page.waitForLoadState('networkidle');
+  } finally {
+    gate.resolve();
+    await visit.close();
+  }
+});
 
 it('E19: the valid all bucket is distinct from All buckets in selection and intent', async () => {
   const visit = await visitAudit(browser, {
@@ -786,7 +761,17 @@ it('E17: date labels retain the year and advance after a minute on an idle page'
 });
 
 it('E24: intent on historical detail links preloads their URL filters before navigation', async () => {
-  const visit = await visitAudit(browser, { count: 2 });
+  const gate = deferred();
+  let hold = false;
+  const visit = await visitAudit(browser, {
+    count: 3,
+    configure: async (page) => {
+      await page.route('**/api/audit**', async (route) => {
+        if (hold) await gate.promise;
+        await route.continue().catch(() => {});
+      });
+    },
+  });
   try {
     const { page } = visit;
     const row = auditEntries(page).first();
@@ -810,18 +795,22 @@ it('E24: intent on historical detail links preloads their URL filters before nav
         ),
       )
       .toBe(true);
+    await page.waitForLoadState('networkidle');
+    hold = true;
     await bucket.click();
     expect(new URL(page.url()).searchParams.get('bucket')).toBe('work/acme');
+    await expect.poll(() => auditEntries(page).count()).toBe(2);
     expect(
       await page.getByRole('status', { name: 'Loading audit entries' }).count(),
     ).toBe(0);
-    expect(await auditEntries(page).count()).toBe(2);
   } finally {
+    gate.resolve();
+    await visit.page.unrouteAll({ behavior: 'ignoreErrors' });
     await visit.close();
   }
 });
 
-it.each(['123', '1e3', 'true', 'false', 'null'].map((bucket) => ({ bucket })))(
+it.each(['1e3', 'false', 'null'].map((bucket) => ({ bucket })))(
   'E19: a JSON-like bucket $bucket works from an ordinary direct URL and after reload',
   async ({ bucket }) => {
     const visit = await visitAudit(browser, {

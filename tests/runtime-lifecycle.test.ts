@@ -254,7 +254,7 @@ it('a failed bucket beforeEach reports startup without closing the previous runt
   const result = await runFixture(
     'rejected-bucket-startup.ts',
     'tests/buckets-worker.test.ts',
-    'E12 Q20',
+    'E11: ',
   );
   expect(result.status, result.output).toBe(1);
   expect(result.output).toContain('Synthetic bucket runtime startup failure.');

@@ -118,7 +118,7 @@ function authorize(
     );
     if (!denied.length) return;
     const audit = yield* auditStore;
-    yield* audit.record(machine, input, denied, 'denied');
+    yield* audit.recordDenied(machine, input, denied);
     return yield* Effect.fail(new SecretsForbidden({ paths: denied }));
   });
 }

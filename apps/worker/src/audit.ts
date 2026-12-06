@@ -7,15 +7,19 @@ import {
   type AuditEntry,
   type AuditFilters,
   type BucketGrant,
+  type CreateMachineSecret,
   type FileAuditEntry,
   FileAuditOutcome,
   InvalidAuditFilter,
+  isApprovalAuditEntry,
   isClaimValue,
+  isFileAuditEntry,
   type MemoryClient,
   normalizeAgentSession,
   type Principal,
   ApprovalRemember as Remember,
   type RunSecrets,
+  secretPath,
   splitSecretPath,
   validateBucketPath,
   validateSecretPath,
@@ -23,6 +27,7 @@ import {
 } from '@nook/contract';
 import { Effect, Schema } from 'effect';
 import type { Fragment } from 'effect/sql/Statement';
+import { decodeBase64UrlText, encodeBase64UrlText } from './base64url.ts';
 import { unavailable } from './http-errors.ts';
 import type { OwnerFacts } from './owner-request.ts';
 
@@ -119,10 +124,8 @@ const ApprovalRow = MachineFacts.mapFields((fields) => ({
 }));
 const AnyRow = Schema.Union([Row, FileRow, ApprovalRow]);
 function anyEntry(row: typeof AnyRow.Type): AuditEntry {
-  if ('file_name' in row) return fileEntry(row);
-  return 'ip' in row && row.outcome !== 'revealed'
-    ? approvalEntry(row)
-    : entry(row);
+  if (isFileAuditEntry(row)) return fileEntry(row);
+  return isApprovalAuditEntry(row) ? approvalEntry(row) : entry(row);
 }
 
 export type FileActor = {
@@ -144,8 +147,6 @@ export function machineFileActor(
     client,
   };
 }
-// A selection can contain many forgotten files. Generate an independent v4 id
-// per selected row inside D1, keeping every audit write in the caller's batch.
 export function fileAuditInsert(
   sql: D1Client.D1Client,
   actor: FileActor,
@@ -154,10 +155,26 @@ export function fileAuditInsert(
   const machine = actor.principal.kind === 'machine' ? actor.principal : null;
   const ip = machine ? null : (actor.ip ?? null);
   const country = machine ? null : (actor.country ?? null);
-  const id = sql`lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random())%4+1,1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))`;
-  return sql<{
-    id: string;
-  }>`INSERT INTO audit_entries(id,at,outcome,bucket,memory_id,file_name,file_size,file_sha256,replaced_sha256,machine_id,machine_name,client_name,client_version,ip,country) SELECT ${id},${new Date().toISOString()},f.outcome,f.bucket,f.memory_id,f.name,f.size,f.sha256,f.replaced_sha256,${machine?.id ?? null},${machine?.name ?? null},${actor.client.name},${actor.client.version},${ip},${country} FROM (${selection}) f RETURNING id`;
+  return sql<{ id: string }>`${auditInsert(
+    sql,
+    {
+      at: new Date().toISOString(),
+      outcome: sql`f.outcome`,
+      bucket: sql`f.bucket`,
+      memory_id: sql`f.memory_id`,
+      file_name: sql`f.name`,
+      file_size: sql`f.size`,
+      file_sha256: sql`f.sha256`,
+      replaced_sha256: sql`f.replaced_sha256`,
+      machine_id: machine?.id ?? null,
+      machine_name: machine?.name ?? null,
+      client_name: actor.client.name,
+      client_version: actor.client.version,
+      ip,
+      country,
+    },
+    sql`FROM (${selection}) f`,
+  )} RETURNING id`;
 }
 function entry(row: Row): AuditEntry {
   const facts = {
@@ -225,6 +242,89 @@ function randomId(sql: D1Client.D1Client) {
 function pathBucket(sql: D1Client.D1Client) {
   return sql`substr(p.value,1,length(p.value)-length(json_extract('["' || replace(p.value,'/','","') || '"]','$[#-1]'))-1)`;
 }
+type AuditValue = string | number | null | Fragment;
+function auditInsert(
+  sql: D1Client.D1Client,
+  facts: Record<string, AuditValue>,
+  selection: Fragment = sql``,
+) {
+  const row = { id: randomId(sql), ...facts };
+  const columns = sql.csv(
+    Object.keys(row).map((column) => sql`${sql(column)}`),
+  );
+  const values = sql.csv(Object.values(row).map((value) => sql`${value}`));
+  return sql`INSERT INTO audit_entries(${columns}) SELECT ${values} ${selection}`;
+}
+type MachineColumns = { id: string | Fragment; machine: string | Fragment };
+type MachineInput = {
+  purpose: string | Fragment;
+  workingDirectory: string | Fragment;
+  agentSession?: AgentSessionClaim;
+};
+function machineColumns(machine: MachineColumns, input: MachineInput) {
+  return {
+    purpose: input.purpose,
+    machine_id: machine.id,
+    machine_name: machine.machine,
+    working_directory: input.workingDirectory,
+    ...claimColumns(input.agentSession),
+  };
+}
+function machineRunColumns(
+  machine: MachineColumns,
+  input: MachineInput & { executable: string | Fragment },
+  runId: string | Fragment = crypto.randomUUID(),
+) {
+  return {
+    ...machineColumns(machine, input),
+    executable: input.executable,
+    run_id: runId,
+  };
+}
+export function creationAuditInsert(
+  sql: D1Client.D1Client,
+  machine: Pick<AuditMachine, 'id' | 'machine'>,
+  input: CreateMachineSecret,
+  at: string,
+) {
+  return auditInsert(
+    sql,
+    {
+      at,
+      outcome: 'created',
+      path: secretPath(input),
+      bucket: input.bucket,
+      ...machineColumns(machine, input),
+    },
+    sql`WHERE changes() = 1`,
+  );
+}
+function runAuditInsert(
+  sql: D1Client.D1Client,
+  machine: AuditMachine,
+  input: RunSecrets,
+  paths: readonly string[],
+  outcome: 'delivered' | 'denied' | 'approval_requested' | 'approval_refused',
+  approval: {
+    id: string;
+    remember: ApprovalReference['remember'] | null;
+  } | null,
+  guard: Fragment,
+) {
+  return auditInsert(
+    sql,
+    {
+      at: new Date().toISOString(),
+      outcome,
+      path: sql`p.value`,
+      bucket: pathBucket(sql),
+      ...machineRunColumns(machine, input),
+      approval_id: approval?.id ?? null,
+      approval_remember: approval?.remember ?? null,
+    },
+    sql`FROM json_each(${JSON.stringify(paths)}) p WHERE ${guard}`,
+  );
+}
 export function useInsert(
   sql: D1Client.D1Client,
   machine: AuditMachine,
@@ -233,10 +333,9 @@ export function useInsert(
   approval: ApprovalReference | null,
   guard: Fragment,
 ) {
-  const claim = claimColumns(input.agentSession);
   return sql<{
     id: string;
-  }>`INSERT INTO audit_entries(id,at,outcome,path,bucket,purpose,machine_id,machine_name,working_directory,executable,run_id,agent,agent_session,agent_thread,approval_id,approval_remember) SELECT ${randomId(sql)},${new Date().toISOString()},'delivered',p.value,${pathBucket(sql)},${input.purpose},${machine.id},${machine.machine},${input.workingDirectory},${input.executable},${crypto.randomUUID()},${claim.agent},${claim.agent_session},${claim.agent_thread},${approval?.id ?? null},${approval?.remember ?? null} FROM json_each(${JSON.stringify(paths)}) p WHERE ${guard} RETURNING id`;
+  }>`${runAuditInsert(sql, machine, input, paths, 'delivered', approval, guard)} RETURNING id`;
 }
 export function approvalEventInsert(
   sql: D1Client.D1Client,
@@ -249,7 +348,15 @@ export function approvalEventInsert(
   },
   guard: Fragment,
 ) {
-  return sql`INSERT INTO audit_entries(id,at,outcome,path,bucket,purpose,machine_id,machine_name,working_directory,executable,run_id,approval_id) SELECT ${randomId(sql)},${new Date().toISOString()},${event.outcome},p.value,${pathBucket(sql)},${event.input.purpose},${event.machine.id},${event.machine.machine},${event.input.workingDirectory},${event.input.executable},${crypto.randomUUID()},${event.approval?.id ?? null} FROM json_each(${JSON.stringify(event.paths)}) p WHERE ${guard}`;
+  return runAuditInsert(
+    sql,
+    event.machine,
+    { ...event.input, agentSession: undefined },
+    event.paths,
+    event.outcome,
+    event.approval,
+    guard,
+  );
 }
 export function requestApprovalEventInsert(
   sql: D1Client.D1Client,
@@ -261,20 +368,40 @@ export function requestApprovalEventInsert(
     country: null,
   },
 ) {
-  return sql`INSERT INTO audit_entries(id,at,outcome,path,bucket,purpose,machine_id,machine_name,working_directory,executable,run_id,approval_id,approval_remember,ip,country) SELECT ${randomId(sql)},strftime('%Y-%m-%dT%H:%M:%fZ',unixepoch('subsec'),'unixepoch'),${outcome},p.value,${pathBucket(sql)},a.purpose,a.machine_id,a.machine_name,a.working_directory,a.executable,a.id,a.id,a.remember,${facts.ip},${facts.country} FROM approval_requests a,json_each(a.covered_json) p WHERE a.id=${id} AND (${guard})`;
+  return auditInsert(
+    sql,
+    {
+      at: sql`strftime('%Y-%m-%dT%H:%M:%fZ',unixepoch('subsec'),'unixepoch')`,
+      outcome,
+      path: sql`p.value`,
+      bucket: pathBucket(sql),
+      ...machineRunColumns(
+        { id: sql`a.machine_id`, machine: sql`a.machine_name` },
+        {
+          purpose: sql`a.purpose`,
+          workingDirectory: sql`a.working_directory`,
+          executable: sql`a.executable`,
+        },
+        sql`a.id`,
+      ),
+      approval_id: sql`a.id`,
+      approval_remember: sql`a.remember`,
+      ip: facts.ip,
+      country: facts.country,
+    },
+    sql`FROM approval_requests a,json_each(a.covered_json) p WHERE a.id=${id} AND (${guard})`,
+  );
 }
 
 function encodeCursor(row: { at: string; id: string }) {
-  return btoa(JSON.stringify({ at: row.at, id: row.id }))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+  return encodeBase64UrlText(JSON.stringify({ at: row.at, id: row.id }));
 }
 function decodeCursor(cursor?: string) {
   if (!cursor) return undefined;
-  const decoded = JSON.parse(
-    atob(cursor.replaceAll('-', '+').replaceAll('_', '/')),
-  ) as { at: string; id: string };
+  const decoded = JSON.parse(decodeBase64UrlText(cursor)) as {
+    at: string;
+    id: string;
+  };
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       decoded.id,
@@ -318,28 +445,25 @@ export const auditStore = Effect.gen(function* () {
   const sql = yield* D1Client.D1Client;
   return {
     recordReveal: (path: string, facts: OwnerFacts) =>
-      sql`INSERT INTO audit_entries(id, at, outcome, path, bucket, purpose, ip, country) VALUES (${crypto.randomUUID()}, ${new Date().toISOString()}, 'revealed', ${path}, ${splitSecretPath(path).bucket}, 'Revealed in web app', ${facts.ip}, ${facts.country})`.pipe(
-        unavailable,
-        Effect.asVoid,
-      ),
-    record: (
+      auditInsert(sql, {
+        at: new Date().toISOString(),
+        outcome: 'revealed',
+        path,
+        bucket: splitSecretPath(path).bucket,
+        purpose: 'Revealed in web app',
+        ip: facts.ip,
+        country: facts.country,
+      }).pipe(unavailable, Effect.asVoid),
+    recordDenied: (
       machine: AuditMachine,
       input: RunSecrets,
       paths: readonly string[],
-      outcome: 'delivered' | 'denied',
-    ) => {
-      const run = crypto.randomUUID();
-      const at = new Date().toISOString();
-      const claim = claimColumns(input.agentSession);
-      return sql
-        .batch(
-          paths.map(
-            (path) =>
-              sql`INSERT INTO audit_entries(id, at, outcome, path, bucket, purpose, machine_id, machine_name, working_directory, executable, run_id, agent, agent_session, agent_thread) VALUES (${crypto.randomUUID()}, ${at}, ${outcome}, ${path}, ${splitSecretPath(path).bucket}, ${input.purpose}, ${machine.id}, ${machine.machine}, ${input.workingDirectory}, ${input.executable}, ${run}, ${claim.agent}, ${claim.agent_session}, ${claim.agent_thread})`,
-          ),
-        )
-        .pipe(unavailable, Effect.asVoid);
-    },
+    ) =>
+      sql
+        .batch([
+          runAuditInsert(sql, machine, input, paths, 'denied', null, sql`1`),
+        ])
+        .pipe(unavailable, Effect.asVoid),
     list: (input: AuditFilters) =>
       Effect.gen(function* () {
         yield* WholeInstallationGrant;

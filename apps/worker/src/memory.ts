@@ -31,6 +31,7 @@ import {
 import { Effect, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
 import { type FileActor, ownerFileActor } from './audit.ts';
+import { decodeBase64UrlText, encodeBase64UrlText } from './base64url.ts';
 import { authorizeBucket, bucketExists, bucketNotFound } from './buckets.ts';
 import { sha256 } from './digest.ts';
 import type { FileBindings } from './file-objects.ts';
@@ -319,10 +320,7 @@ type Cursor = { bucket: string; scope: MemoryScope; at: string; id: string };
 async function encodeCursor({ bucket, scope, at, id }: Cursor) {
   const payload = { bucket, scope, at, id };
   const checksum = await sha256(JSON.stringify(payload));
-  return btoa(JSON.stringify({ v: 1, ...payload, checksum }))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+  return encodeBase64UrlText(JSON.stringify({ v: 1, ...payload, checksum }));
 }
 function cursorMatches(cursor: Cursor, bucket: string, scope: MemoryScope) {
   return (
@@ -339,9 +337,7 @@ function decodeCursor(bucket: string, scope: MemoryScope, cursor?: string) {
     try: async () => {
       if (cursor === undefined) return undefined;
       if (!cursor || cursor.length > 1024) throw new InvalidMemoryCursor();
-      const decoded = JSON.parse(
-        atob(cursor.replaceAll('-', '+').replaceAll('_', '/')),
-      ) as Cursor;
+      const decoded = JSON.parse(decodeBase64UrlText(cursor)) as Cursor;
       if (
         !cursorMatches(decoded, bucket, scope) ||
         (await encodeCursor(decoded)) !== cursor

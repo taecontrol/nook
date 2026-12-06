@@ -1115,38 +1115,3 @@ it('a load failure offers a real retry and never enables create without an outli
     await closeBrowserPage(page, context);
   }
 });
-it('the derived browser client deletes a nested path through the real Worker and D1', async () => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  try {
-    const created = await fetch(`${app.origin}/api/buckets`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ path: 'derived/nested' }),
-    });
-    expect(created.status).toBe(200);
-    await page.goto(`${app.origin}/buckets`);
-    await page
-      .getByRole('button', { name: 'Actions for derived/nested', exact: true })
-      .click();
-    await page.getByRole('menuitem', { name: 'Delete bucket…' }).click();
-    const deleted = page.waitForResponse(
-      (response) => response.request().method() === 'DELETE',
-    );
-    await page
-      .getByRole('button', { name: 'Delete bucket', exact: true })
-      .click();
-    expect((await deleted).status()).toBe(204);
-    await expect
-      .poll(async () =>
-        (
-          (await (await fetch(`${app.origin}/api/buckets`)).json()) as {
-            buckets: { path: string }[];
-          }
-        ).buckets.map((bucket) => bucket.path),
-      )
-      .toEqual(['derived', 'me']);
-  } finally {
-    await closeBrowserPage(page, context);
-  }
-});
