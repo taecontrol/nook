@@ -16,7 +16,6 @@ import {
 import { Effect, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
 import { type SqlClient, SqlSchema } from 'effect/sql';
-import { insideBucket } from './bucket-sql.ts';
 import { unavailable } from './http-errors.ts';
 
 const Row = Schema.Struct({ path: Schema.String, created_at: Schema.String });
@@ -83,7 +82,7 @@ export const bucketOperations = Effect.gen(function* () {
           return yield* Effect.fail(
             new ReservedBucket({ message: 'The me bucket cannot be deleted.' }),
           );
-        const hasChildren = sql`EXISTS (SELECT 1 FROM buckets child WHERE child.path <> ${path} AND ${insideBucket(sql, sql`child.path`, path)})`;
+        const hasChildren = sql`EXISTS (SELECT 1 FROM buckets child WHERE substr(child.path, 1, length(${path}) + 1) = ${`${path}/`})`;
         const hasSecrets = sql`EXISTS (SELECT 1 FROM secrets WHERE bucket = ${path})`;
         const hasMemories = sql`EXISTS (SELECT 1 FROM memories WHERE bucket = ${path})`;
         const [removed, remaining] = yield* sql
