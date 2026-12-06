@@ -127,72 +127,26 @@ function Filters({
     <>
       <div className="sticky top-16 z-10 mb-4 border-b bg-background py-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-64">
-            <Label htmlFor="audit-bucket">Bucket</Label>
-            <Select
-              value={filters.bucket ?? allBuckets}
-              onValueChange={(value) =>
-                void navigate({ search: changeBucket(value) })
-              }
-            >
-              <SelectTrigger id="audit-bucket" className="w-full min-w-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" className="w-80 sm:w-96">
-                <SelectItem
-                  value={allBuckets}
-                  onPointerEnter={() => preload(changeBucket(allBuckets))}
-                >
-                  All buckets
-                </SelectItem>
-                {bucketPaths.map((path) => (
-                  <SelectItem
-                    key={path}
-                    value={path}
-                    className="w-72 sm:w-80"
-                    onPointerEnter={() => preload(changeBucket(path))}
-                  >
-                    <span className="min-w-0 font-mono text-xs break-all">
-                      {path}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-96">
-            <Label htmlFor="audit-secret">Secret</Label>
-            <Select
-              value={filters.secret ?? 'all'}
-              onValueChange={(value) =>
-                void navigate({ search: changeSecret(value) })
-              }
-            >
-              <SelectTrigger id="audit-secret" className="w-full min-w-0">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent position="popper" className="w-80 sm:w-96">
-                <SelectItem
-                  value="all"
-                  onPointerEnter={() => preload(changeSecret('all'))}
-                >
-                  All secrets
-                </SelectItem>
-                {secretPaths.map((path) => (
-                  <SelectItem
-                    key={path}
-                    value={path}
-                    className="w-72 sm:w-80"
-                    onPointerEnter={() => preload(changeSecret(path))}
-                  >
-                    <span className="min-w-0 font-mono text-xs break-all">
-                      {path}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <PathFilter
+            id="audit-bucket"
+            label="Bucket"
+            width="sm:max-w-64"
+            value={filters.bucket ?? allBuckets}
+            all={{ value: allBuckets, label: 'All buckets' }}
+            paths={bucketPaths}
+            onChange={(value) => void navigate({ search: changeBucket(value) })}
+            onPreload={(value) => preload(changeBucket(value))}
+          />
+          <PathFilter
+            id="audit-secret"
+            label="Secret"
+            width="sm:max-w-96"
+            value={filters.secret ?? 'all'}
+            all={{ value: 'all', label: 'All secrets' }}
+            paths={secretPaths}
+            onChange={(value) => void navigate({ search: changeSecret(value) })}
+            onPreload={(value) => preload(changeSecret(value))}
+          />
           {(filters.bucket || filters.secret) && (
             <Button variant="ghost" size="sm" asChild>
               <Link to="/audit" search={{}}>
@@ -216,6 +170,57 @@ function Filters({
       </div>
       <SessionFilterValue session={filters.session} agent={agent} />
     </>
+  );
+}
+
+function PathFilter({
+  id,
+  label,
+  width,
+  value,
+  all,
+  paths,
+  onChange,
+  onPreload,
+}: {
+  id: string;
+  label: string;
+  width: string;
+  value: string;
+  all: { value: string; label: string };
+  paths: string[];
+  onChange: (value: string) => void;
+  onPreload: (value: string) => void;
+}) {
+  return (
+    <div className={cn('flex min-w-0 flex-1 flex-col gap-1.5', width)}>
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger id={id} className="w-full min-w-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper" className="w-80 sm:w-96">
+          <SelectItem
+            value={all.value}
+            onPointerEnter={() => onPreload(all.value)}
+          >
+            {all.label}
+          </SelectItem>
+          {paths.map((path) => (
+            <SelectItem
+              key={path}
+              value={path}
+              className="w-72 sm:w-80"
+              onPointerEnter={() => onPreload(path)}
+            >
+              <span className="min-w-0 font-mono text-xs break-all">
+                {path}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
@@ -440,10 +445,7 @@ function VaultEntryDetails({
             <div className="min-w-0 sm:col-span-2 lg:col-span-3">
               <Fact label="Purpose">{entry.purpose}</Fact>
             </div>
-            <Fact label="IP address">
-              <span className="font-mono">{entry.ip ?? 'Unknown'}</span>
-            </Fact>
-            <Fact label="Country">{countryName(entry.country)}</Fact>
+            <RequestLocationFacts facts={entry} />
           </>
         ) : (
           <>
@@ -479,19 +481,44 @@ function VaultEntryDetails({
         )}
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" asChild>
-          <Link to="/audit" search={{ secret: entry.path }}>
-            Activity for this secret
-          </Link>
-        </Button>
-        <Button size="sm" variant="ghost" asChild>
-          <Link to="/audit" search={{ bucket: entry.bucket }}>
-            Activity in this bucket
-          </Link>
-        </Button>
+        <SecretActivityLinks entry={entry} />
         <AgentSessionActivity entry={entry} />
       </div>
     </div>
+  );
+}
+function RequestLocationFacts({
+  facts,
+}: {
+  facts: { ip: string | null; country: string | null };
+}) {
+  return (
+    <>
+      <Fact label="IP address">
+        <span className="font-mono">{facts.ip ?? 'Unknown'}</span>
+      </Fact>
+      <Fact label="Country">{countryName(facts.country)}</Fact>
+    </>
+  );
+}
+function SecretActivityLinks({
+  entry,
+}: {
+  entry: { path: string; bucket: string };
+}) {
+  return (
+    <>
+      <Button size="sm" variant="outline" asChild>
+        <Link to="/audit" search={{ secret: entry.path }}>
+          Activity for this secret
+        </Link>
+      </Button>
+      <Button size="sm" variant="ghost" asChild>
+        <Link to="/audit" search={{ bucket: entry.bucket }}>
+          Activity in this bucket
+        </Link>
+      </Button>
+    </>
   );
 }
 function DeliveryApprovalFacts({
@@ -539,26 +566,10 @@ function ApprovalEntryDetails({ entry }: { entry: ApprovalAuditEntry }) {
         <Fact label="Machine">{entry.machine.name}</Fact>
         <Fact label="Purpose">{entry.purpose}</Fact>
         {entry.approval && <ApprovalFacts approval={entry.approval} />}
-        {ownerDecision && (
-          <>
-            <Fact label="IP address">
-              <span className="font-mono">{entry.ip ?? 'Unknown'}</span>
-            </Fact>
-            <Fact label="Country">{countryName(entry.country)}</Fact>
-          </>
-        )}
+        {ownerDecision && <RequestLocationFacts facts={entry} />}
       </dl>
       <div className="mt-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" asChild>
-          <Link to="/audit" search={{ secret: entry.path }}>
-            Activity for this secret
-          </Link>
-        </Button>
-        <Button size="sm" variant="ghost" asChild>
-          <Link to="/audit" search={{ bucket: entry.bucket }}>
-            Activity in this bucket
-          </Link>
-        </Button>
+        <SecretActivityLinks entry={entry} />
       </div>
     </div>
   );
