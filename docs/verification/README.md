@@ -302,7 +302,8 @@ inherits the developer's claims or adjacent secret variables.
 
 `agent-session-contract.test.ts` covers normalization;
 `audit-agent-sessions-worker.test.ts` covers malformed payloads, denied uses,
-session filters and claimless reveal/file/history entries.
+session filters and claimless file entries; `reveal-worker.test.ts` pins the
+claimless reveal entry.
 `agent-create-retry-cli.test.ts` proves a lost create response retries the
 same claim and records one entry. `audit-agent-sessions-migration.test.ts`
 runs the previous Worker pinned to `875cd3e` on the new schema, exercises
@@ -471,7 +472,7 @@ Issue #7 runs the built CLI with the existing private Linux/macOS keyring, the b
 | E1–E8, E10–E11, E14–E20 | `agent-create-cli.test.ts`: exact child digest after create, metadata discovery, one-final-newline behavior, hidden Linux PTY input, realpath cwd, local validation before keyring/HTTP, grant denials, reconnect guidance, and plaintext exclusion. `agent-create-retry-cli.test.ts`: stable UUID/payload retries, timeout/network/503/unknown-5xx handling, owner replacement after a lost response, and unconfirmed negatives. |
 | E1, E4–E7, E9, E11–E16, E20 | `agent-create-worker.test.ts`: public metadata with no version/value, independent envelope decryption, denied ancestors and unrelated subtrees before SQL, immutable duplicates, invalid payloads, owner-only mutations, machine capability type, atomic audit failures/replays, private errors/logs, and populated audit migration/index preservation. |
 | E20–E21 | `vault-mcp.test.ts` plus creation discovery in `agent-create-worker.test.ts`: names-only results, no secret write tool, and stdin creation guidance in `list_secrets`. |
-| E22–E23 | `agent-create-audit.test.ts`: ordered Created/Delivered/Denied entries at phone/desktop widths, creation-only facts, existing bucket/secret filters, activity links, and fresh-state copy. Existing Audit browser regressions remain mandatory. |
+| E22–E23 | `agent-create-audit.test.ts`: ordered Created/Delivered/Denied entries at phone/desktop widths, creation-only facts, existing bucket/secret filters, activity links, and fresh-state copy, including the reveal mention. Existing Audit browser regressions remain mandatory. |
 | E24 | `tests/captures/audit.capture.ts`'s `created` scenario: phone/desktop in both themes, long row content and expanded wrapped details, without overflow. The eight `audit-created-*.png` captures live in `.local/verification/screenshots/`. |
 
 The first acceptance commit ran against the previous production build: missing behavior failed at its public boundary; existing owner-only and discovery protections remained green. `pnpm verify:migrations` also replays the new table rebuild against the previous schema. All checks run through the unchanged `pnpm verify` gate.
@@ -489,7 +490,7 @@ HTTP case observes the request facts that Miniflare actually supplies; a fixed
 | E1–E3, E5–E8, E21–E22, E25 | `reveal-web.test.ts`: exact read-only values up to 64 KiB, internal scrolling at both widths, clipboard round-trip and rejected writes, loading, every dismissal, route changes including bucket Back, no value in query/mutation caches or storage, late-response cancellation, intent safety, write guards, and encrypted-value guidance. |
 | E4, E9–E20, E23, E26 | `reveal-worker.test.ts`: genuine request facts, exactly one reveal entry, safe missing/key/storage failures, owner/Access/Origin/machine/MCP boundaries, subtree denial before SQL, no-store, log/error/audit/URL privacy, populated previous-schema upgrade, old filters/indexes, and one-read/one-insert budgets. Concurrent reveals and replacement between read and audit preserve the spec's state space. |
 | E9–E13 | `reveal-web.test.ts`: deleted secrets, missing/mismatched keys, genuine D1 read/audit failures, explicit retries, and a committed audit followed by a lost response. Each retry is one new request; the client never retries automatically. |
-| E24–E26 | `reveal-audit.test.ts`: Revealed/Created/Denied/Delivered chronology at phone and desktop widths, eye icon, Web app source, purpose, exact time, IP/country details, unknown/raw-code fallbacks, secret/bucket filters, and fresh Audit copy. Existing audit suites remain mandatory. |
+| E24–E26 | `reveal-audit.test.ts`: Revealed/Created/Denied/Delivered chronology at phone and desktop widths, eye icon, Web app source, purpose, exact time, IP/country details, unknown/raw-code fallbacks, and secret/bucket filters. Existing audit suites remain mandatory. |
 | E27 | `tests/captures/reveal.capture.ts`: eight states at 1440×900 and 390×844 in light and dark, 32 viewport PNGs and two full-page phone details captures, from genuine reveal requests and D1 audit rows. |
 | Budgets | `pnpm verify:load-time` and `load-time.test.ts` retain the five-sample 4G medians: cold opens within 1000 ms and navigation after intent within 100 ms. Reveal code loads only when the owner selects the action. |
 
