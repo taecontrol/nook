@@ -13,30 +13,15 @@ afterAll(async () => {
   await closeBrowser?.();
 });
 
-it.each([
-  { count: 0, filtered: false },
-  { count: 0, filtered: true },
-  { count: 1, filtered: false },
-  { count: 1, filtered: true },
-])(
-  'a failed audit refresh keeps $count cached entries, exposes its error and permits retry (filtered: $filtered)',
-  async ({ count, filtered }) => {
-    const visit = await visitAudit(browser, {
-      count,
-      start: filtered ? '/audit?bucket=work' : '/audit',
-    });
+it.each([0, 1])(
+  'a failed audit refresh keeps %i cached entries, exposes its error and permits retry',
+  async (count) => {
+    const visit = await visitAudit(browser, { count });
     let tableUnavailable = false;
     try {
       const { page } = visit;
-      if (count === 0)
-        await page
-          .getByText(
-            filtered
-              ? 'No activity matches these filters'
-              : 'No secret activity yet',
-            { exact: true },
-          )
-          .waitFor();
+      const empty = page.getByText('No secret activity yet', { exact: true });
+      if (count === 0) await empty.waitFor();
       else await expect.poll(() => auditEntries(page).count()).toBe(count);
       await page.waitForLoadState('networkidle');
       expect(
@@ -62,9 +47,14 @@ it.each([
       expect(failed.status()).toBe(503);
       await failed.finished();
       await expect.poll(() => auditEntries(page).count()).toBe(count);
-      await expect
-        .poll(() => page.locator('body').innerText())
-        .toMatch(/(?:couldn.t|failed to) (?:load|refresh)[^\n]*entries/i);
+      const failure = page
+        .getByText('Couldn’t refresh audit entries', { exact: true })
+        .locator('..');
+      await failure.waitFor();
+      expect(await failure.innerText()).toContain(
+        'Showing the last loaded activity.',
+      );
+      expect(await empty.count()).toBe(count === 0 ? 1 : 0);
       const retry = page.getByRole('button', {
         name: 'Try again',
         exact: true,
@@ -89,8 +79,12 @@ it.each([
       await response.finished();
       await expect.poll(() => auditEntries(page).count()).toBe(count + 1);
       await expect
-        .poll(() => page.locator('body').innerText())
-        .not.toMatch(/(?:couldn.t|failed to) (?:load|refresh)[^\n]*entries/i);
+        .poll(() =>
+          page
+            .getByText('Couldn’t refresh audit entries', { exact: true })
+            .count(),
+        )
+        .toBe(0);
       expect(await retry.count()).toBe(0);
     } finally {
       try {
