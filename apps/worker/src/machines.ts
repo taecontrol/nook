@@ -26,6 +26,7 @@ import {
 import { Effect, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
 import { SqlSchema } from 'effect/sql';
+import { encodeBase64UrlBytes } from './base64url.ts';
 import { sha256 } from './digest.ts';
 import { unavailable } from './http-errors.ts';
 
@@ -118,12 +119,7 @@ function savedGrant(
   });
 }
 function randomCode() {
-  return btoa(
-    String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))),
-  )
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+  return encodeBase64UrlBytes(crypto.getRandomValues(new Uint8Array(32)));
 }
 function userCode() {
   const alphabet = 'BCDFGHJKLMNPQRSTVWXZ';

@@ -1,6 +1,7 @@
 import { SecretKeyUnavailable, VaultNotConfigured } from '@nook/contract';
 import { Effect, Redacted, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
+import { decodeBase64UrlBytes, encodeBase64UrlBytes } from './base64url.ts';
 import { unavailable } from './http-errors.ts';
 
 const Envelope = Schema.Struct({
@@ -52,22 +53,6 @@ export function parseKeyring(binding = '') {
     catch: notConfigured,
   });
 }
-function encode(bytes: ArrayBuffer | Uint8Array) {
-  return btoa(
-    Array.from(new Uint8Array(bytes), (byte) => String.fromCharCode(byte)).join(
-      '',
-    ),
-  )
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
-}
-function decode(text: string) {
-  return Uint8Array.from(
-    atob(text.replaceAll('-', '+').replaceAll('_', '/')),
-    (character) => character.charCodeAt(0),
-  );
-}
 export function seal(
   ring: Keyring,
   path: string,
@@ -88,8 +73,8 @@ export function seal(
       );
       return {
         key_id: ring.keyId,
-        iv: encode(iv),
-        ciphertext: encode(ciphertext),
+        iv: encodeBase64UrlBytes(iv),
+        ciphertext: encodeBase64UrlBytes(ciphertext),
       };
     },
     catch: () => new HttpApiError.ServiceUnavailable(),
@@ -102,12 +87,12 @@ export function open(ring: Keyring, path: string, envelope: Envelope) {
       const bytes = await crypto.subtle.decrypt(
         {
           name: 'AES-GCM',
-          iv: decode(envelope.iv),
+          iv: decodeBase64UrlBytes(envelope.iv),
           additionalData: new TextEncoder().encode(path),
           tagLength: 128,
         },
         ring.key,
-        decode(envelope.ciphertext),
+        decodeBase64UrlBytes(envelope.ciphertext),
       );
       return Redacted.make(
         new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(

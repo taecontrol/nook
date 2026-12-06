@@ -27,6 +27,7 @@ import {
 } from '@nook/contract';
 import { Effect, Schema } from 'effect';
 import type { Fragment } from 'effect/sql/Statement';
+import { decodeBase64UrlText, encodeBase64UrlText } from './base64url.ts';
 import { unavailable } from './http-errors.ts';
 import type { OwnerFacts } from './owner-request.ts';
 
@@ -393,16 +394,14 @@ export function requestApprovalEventInsert(
 }
 
 function encodeCursor(row: { at: string; id: string }) {
-  return btoa(JSON.stringify({ at: row.at, id: row.id }))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
-    .replaceAll('=', '');
+  return encodeBase64UrlText(JSON.stringify({ at: row.at, id: row.id }));
 }
 function decodeCursor(cursor?: string) {
   if (!cursor) return undefined;
-  const decoded = JSON.parse(
-    atob(cursor.replaceAll('-', '+').replaceAll('_', '/')),
-  ) as { at: string; id: string };
+  const decoded = JSON.parse(decodeBase64UrlText(cursor)) as {
+    at: string;
+    id: string;
+  };
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       decoded.id,
