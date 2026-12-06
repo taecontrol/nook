@@ -57,7 +57,6 @@
   "apps/web/src/write-gate.ts": 4,
   "apps/worker/src/approval-decision.ts": 1,
   "apps/worker/src/approvals.ts": 3,
-  "apps/worker/src/audit.ts": 2,
   "apps/worker/src/auth.ts": 5,
   "apps/worker/src/file-objects.ts": 1,
   "apps/worker/src/file-requests.ts": 1,
