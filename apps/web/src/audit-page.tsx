@@ -491,8 +491,12 @@ function VaultEntryDetails({
     </div>
   );
 }
-function DeliveryApprovalFacts({ entry }: { entry: AuditEntry }) {
-  return 'approval' in entry && entry.approval ? (
+function DeliveryApprovalFacts({
+  entry,
+}: {
+  entry: Extract<AuditEntry, { outcome: 'created' | 'delivered' | 'denied' }>;
+}) {
+  return entry.outcome !== 'created' && entry.approval ? (
     <ApprovalFacts approval={entry.approval} />
   ) : null;
 }

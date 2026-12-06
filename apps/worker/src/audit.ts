@@ -11,7 +11,9 @@ import {
   type FileAuditEntry,
   FileAuditOutcome,
   InvalidAuditFilter,
+  isApprovalAuditEntry,
   isClaimValue,
+  isFileAuditEntry,
   type MemoryClient,
   normalizeAgentSession,
   type Principal,
@@ -121,10 +123,8 @@ const ApprovalRow = MachineFacts.mapFields((fields) => ({
 }));
 const AnyRow = Schema.Union([Row, FileRow, ApprovalRow]);
 function anyEntry(row: typeof AnyRow.Type): AuditEntry {
-  if ('file_name' in row) return fileEntry(row);
-  return 'ip' in row && row.outcome !== 'revealed'
-    ? approvalEntry(row)
-    : entry(row);
+  if (isFileAuditEntry(row)) return fileEntry(row);
+  return isApprovalAuditEntry(row) ? approvalEntry(row) : entry(row);
 }
 
 export type FileActor = {

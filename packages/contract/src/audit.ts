@@ -24,6 +24,7 @@ export const ApprovalAuditOutcome = Schema.Literals([
   'approval_withdrawn',
   'approval_refused',
 ]);
+export type ApprovalAuditOutcome = typeof ApprovalAuditOutcome.Type;
 export const ApprovalAuditEntry = MachineFacts.mapFields((fields) => ({
   ...fields,
   outcome: ApprovalAuditOutcome,
@@ -83,13 +84,17 @@ export const FileAuditEntry = Schema.Struct({
 export type FileAuditEntry = typeof FileAuditEntry.Type;
 export const AuditEntry = Schema.Union([VaultAuditEntry, FileAuditEntry]);
 export type AuditEntry = typeof AuditEntry.Type;
-export function isApprovalAuditEntry(
-  entry: AuditEntry,
-): entry is ApprovalAuditEntry {
-  return 'approval' in entry && 'ip' in entry;
+const isApprovalOutcome = Schema.is(ApprovalAuditOutcome);
+const isFileOutcome = Schema.is(FileAuditOutcome);
+export function isApprovalAuditEntry<
+  Entry extends { outcome: AuditEntry['outcome'] },
+>(entry: Entry): entry is Extract<Entry, { outcome: ApprovalAuditOutcome }> {
+  return isApprovalOutcome(entry.outcome);
 }
-export function isFileAuditEntry(entry: AuditEntry): entry is FileAuditEntry {
-  return 'memoryId' in entry;
+export function isFileAuditEntry<
+  Entry extends { outcome: AuditEntry['outcome'] },
+>(entry: Entry): entry is Extract<Entry, { outcome: FileAuditOutcome }> {
+  return isFileOutcome(entry.outcome);
 }
 export const AuditFilters = Schema.Struct({
   bucket: Schema.optionalKey(Schema.String),
