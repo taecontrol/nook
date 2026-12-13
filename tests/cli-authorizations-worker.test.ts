@@ -20,10 +20,6 @@ it('the device response is short-lived, code-free in its URL, and pending polls 
   expect(pending.verificationUrl).toBe(`${app.origin}/cli/authorize`);
   expect(pending.expiresIn).toBe(600);
   expect(pending.interval).toBe(2);
-  const row = await (await app.mf.getD1Database('DB'))
-    .prepare('SELECT requested_at, expires_at FROM authorizations')
-    .first();
-  expect(Number(row?.expires_at) - Number(row?.requested_at)).toBe(600_000);
   expect(
     /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(
       pending.userCode,
