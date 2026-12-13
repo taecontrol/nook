@@ -27,26 +27,27 @@ function rawKey(binding: string) {
     throw notConfigured();
   return bytes;
 }
-let cached: { binding: string; ring: Promise<Keyring> } | undefined;
+let cached: { binding: string; ring: Keyring } | undefined;
 export function parseKeyring(binding = '') {
   return Effect.tryPromise({
-    try: () => {
+    try: async () => {
       if (cached?.binding === binding) return cached.ring;
       const bytes = rawKey(binding);
-      const ring = Promise.all([
+      const [key, fingerprint] = await Promise.all([
         crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, [
           'encrypt',
           'decrypt',
         ]),
         crypto.subtle.digest('SHA-256', bytes),
-      ]).then(([key, fingerprint]) => ({
+      ]);
+      const ring = {
         key,
         keyId: Array.from(new Uint8Array(fingerprint), (byte) =>
           byte.toString(16).padStart(2, '0'),
         )
           .join('')
           .slice(0, 16),
-      }));
+      };
       cached = { binding, ring };
       return ring;
     },
