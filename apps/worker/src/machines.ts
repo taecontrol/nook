@@ -65,7 +65,7 @@ const AccessRow = Schema.Struct({
   ...MachineRow.fields,
   selected_exist: Schema.Number,
 });
-function expiryIso(value: number | null) {
+function isoOrNull(value: number | null) {
   return value === null ? null : new Date(value).toISOString();
 }
 function machine(row: typeof MachineRow.Type) {
@@ -74,11 +74,8 @@ function machine(row: typeof MachineRow.Type) {
     name: row.machine_name,
     grant: row.grant_json,
     approvedAt: new Date(row.created_at).toISOString(),
-    expiresAt: expiryIso(row.access_expires_at),
-    lastUsedAt:
-      row.last_used_at === null
-        ? null
-        : new Date(row.last_used_at).toISOString(),
+    expiresAt: isoOrNull(row.access_expires_at),
+    lastUsedAt: isoOrNull(row.last_used_at),
   };
 }
 function decodeGrant(value: unknown) {
@@ -161,7 +158,7 @@ function identity(row: typeof TokenRow.Type) {
     Effect.map((grant) => ({
       machine: row.machine_name,
       grant,
-      expiresAt: expiryIso(row.access_expires_at),
+      expiresAt: isoOrNull(row.access_expires_at),
     })),
   );
 }
@@ -240,10 +237,9 @@ export const machineOperations = Effect.gen(function* () {
         ),
       ),
     );
-  const handle = (
+  const approveRequest = (
     code: string,
-    status: 'approved' | 'denied',
-    name: string | null,
+    name: string,
     grant: BucketGrant,
     lifetime?: AccessLifetime,
   ) =>
@@ -254,7 +250,7 @@ export const machineOperations = Effect.gen(function* () {
       const duration = accessLifetimeMs[lifetime ?? 'never'];
       const [updated, remaining] = yield* sql
         .batch([
-          sql`UPDATE authorizations SET status=${status}, machine_name=${name}, grant_json=${grantJson}, access_expires_at=CASE WHEN ${duration} IS NULL THEN NULL ELSE CAST(unixepoch('subsec')*1000 AS INTEGER)+${duration} END WHERE device_hash=${row.device_hash} AND status='pending' AND expires_at>unixepoch('subsec')*1000 AND ${selectedBucketsExist(sql, chosenJson)} RETURNING device_hash`,
+          sql`UPDATE authorizations SET status='approved', machine_name=${name}, grant_json=${grantJson}, access_expires_at=CASE WHEN ${duration} IS NULL THEN NULL ELSE CAST(unixepoch('subsec')*1000 AS INTEGER)+${duration} END WHERE device_hash=${row.device_hash} AND status='pending' AND expires_at>unixepoch('subsec')*1000 AND ${selectedBucketsExist(sql, chosenJson)} RETURNING device_hash`,
           sql<RequestRow>`SELECT * FROM authorizations WHERE device_hash=${row.device_hash}`,
         ])
         .pipe(unavailable);
@@ -309,16 +305,24 @@ export const machineOperations = Effect.gen(function* () {
         ? Effect.fail(new InvalidMachineName({ message }))
         : decodeGrant(grant).pipe(
             Effect.flatMap((grant) =>
-              handle(code, 'approved', name.trim(), grant, lifetime),
+              approveRequest(code, name.trim(), grant, lifetime),
             ),
           );
     },
     deny: (code: string) =>
-      handle(code, 'denied', null, 'all').pipe(
-        Effect.catchTag('GrantBucketNotFound', () =>
-          Effect.fail(new HttpApiError.ServiceUnavailable()),
-        ),
-      ),
+      Effect.gen(function* () {
+        const row = yield* lookup(code);
+        const [updated, remaining] = yield* sql
+          .batch([
+            sql`UPDATE authorizations SET status='denied' WHERE device_hash=${row.device_hash} AND status='pending' AND expires_at>unixepoch('subsec')*1000 RETURNING device_hash`,
+            sql<RequestRow>`SELECT * FROM authorizations WHERE device_hash=${row.device_hash}`,
+          ])
+          .pipe(unavailable);
+        if (!updated.length) {
+          yield* requirePending(remaining[0]);
+          return yield* Effect.fail(new HttpApiError.ServiceUnavailable());
+        }
+      }),
     poll: (deviceCode: string) =>
       Effect.gen(function* () {
         const deviceHash = yield* Effect.promise(() => sha256(deviceCode));
