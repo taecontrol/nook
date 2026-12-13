@@ -1,5 +1,11 @@
 import { hostname } from 'node:os';
-import { limitedAccessText, readOnlyText } from '@nook/contract';
+import {
+  authorizationPath,
+  authorizationRequestLifetimeText,
+  limitedAccessText,
+  machineNameMaxLength,
+  readOnlyText,
+} from '@nook/contract';
 import { Effect } from 'effect';
 import { ChildProcess, ChildProcessSpawner } from 'effect/process';
 import cliPackage from '../package.json' with { type: 'json' };
@@ -174,7 +180,7 @@ export function login(host: Host, input: string, write: Write) {
       const started = yield* machineApi(url)((api) =>
         api.machine.authorize({
           payload: {
-            suggestedName: hostname().slice(0, 64),
+            suggestedName: hostname().slice(0, machineNameMaxLength),
             client: `nook ${cliPackage.version} · ${host.platform}-${process.arch}`,
           },
         }),
@@ -188,9 +194,11 @@ export function login(host: Host, input: string, write: Write) {
         ),
       );
       write(
-        `Open ${url}/cli/authorize and enter this code:\n\n    ${started.userCode}\n\nWaiting for approval (expires in 10 minutes)...`,
+        `Open ${url}${authorizationPath} and enter this code:\n\n    ${started.userCode}\n\nWaiting for approval (expires in ${authorizationRequestLifetimeText})...`,
       );
-      yield* openBrowser(host, `${url}/cli/authorize`).pipe(Effect.forkScoped);
+      yield* openBrowser(host, `${url}${authorizationPath}`).pipe(
+        Effect.forkScoped,
+      );
       const approved = yield* waitForApproval(
         url,
         started.deviceCode,

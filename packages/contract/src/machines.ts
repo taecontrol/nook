@@ -96,14 +96,21 @@ export const AuthorizationRequest = Schema.Struct({
   expiresAt: Schema.String,
 });
 export type AuthorizationRequest = typeof AuthorizationRequest.Type;
+export const userCodeLength = 8;
+export const authorizationRequestLifetimeMs = 10 * 60_000;
+export const authorizationRequestLifetimeText = `${authorizationRequestLifetimeMs / 60_000} minutes`;
+export const authorizationPath = '/cli/authorize';
 export function normalizeUserCode(value: string) {
   return value
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
-    .slice(0, 8);
+    .slice(0, userCodeLength);
 }
 export function formatUserCode(value: string) {
-  return value.length > 4 ? `${value.slice(0, 4)}-${value.slice(4)}` : value;
+  const groupLength = userCodeLength / 2;
+  return value.length > groupLength
+    ? `${value.slice(0, groupLength)}-${value.slice(groupLength)}`
+    : value;
 }
 export const machineNameMaxLength = 64;
 export function machineNameError(name: string) {

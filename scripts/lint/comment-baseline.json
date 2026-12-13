@@ -62,7 +62,6 @@
   "apps/worker/src/file-requests.ts": 1,
   "apps/worker/src/file-response.ts": 4,
   "apps/worker/src/file-sweep.ts": 2,
-  "apps/worker/src/machines.ts": 3,
   "apps/worker/src/mcp.ts": 3,
   "apps/worker/src/memory-bounds.ts": 2,
   "apps/worker/src/memory-files.ts": 5,

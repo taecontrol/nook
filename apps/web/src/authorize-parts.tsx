@@ -1,7 +1,9 @@
 import {
+  authorizationRequestLifetimeText,
   type BucketGrant,
   formatUserCode,
   normalizeUserCode,
+  userCodeLength,
 } from '@nook/contract';
 import { Link } from '@tanstack/react-router';
 import {
@@ -116,7 +118,7 @@ export function CodeStep({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (code.length === 8 && !checking) submit();
+          if (code.length === userCodeLength && !checking) submit();
         }}
       >
         <CardHeader className="gap-3 p-6">
@@ -127,9 +129,8 @@ export function CodeStep({
             </CardTitle>
           </div>
           <CardDescription>
-            Run <Cmd>nook login</Cmd> on the machine you want to connect. It
-            prints an 8-letter code. Nothing about the request is shown until
-            the code matches.
+            Run <Cmd>nook login</Cmd>
+            {` on the machine you want to connect. It prints an ${userCodeLength}-letter code. Nothing about the request is shown until the code matches.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-6 px-6 pb-6">
@@ -144,7 +145,7 @@ export function CodeStep({
               onChange={(event) =>
                 change(normalizeUserCode(event.target.value))
               }
-              placeholder="XXXX-XXXX"
+              placeholder={formatUserCode('X'.repeat(userCodeLength))}
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
@@ -161,9 +162,8 @@ export function CodeStep({
               <AlertTitle>No matching request</AlertTitle>
               <AlertDescription>
                 <p>
-                  The code you entered doesn't match a pending request. Check
-                  the code in your terminal and try again. If the request is
-                  more than 10 minutes old, run <Cmd>nook login</Cmd> again.
+                  {`The code you entered doesn't match a pending request. Check the code in your terminal and try again. If the request is more than ${authorizationRequestLifetimeText} old, run `}
+                  <Cmd>nook login</Cmd> again.
                 </p>
               </AlertDescription>
             </Alert>
@@ -175,7 +175,10 @@ export function CodeStep({
           <p className="text-sm text-muted-foreground">
             Only continue if you started this login yourself.
           </p>
-          <Button type="submit" disabled={code.length !== 8 || checking}>
+          <Button
+            type="submit"
+            disabled={code.length !== userCodeLength || checking}
+          >
             {checking ? <Spinner /> : null}Continue
             {checking ? null : <ArrowRight />}
           </Button>
@@ -209,8 +212,8 @@ const results = {
     title: 'This request expired',
     body: (
       <>
-        Requests last 10 minutes. Run <Cmd>nook login</Cmd> again to get a new
-        code.
+        {`Requests last ${authorizationRequestLifetimeText}. Run `}
+        <Cmd>nook login</Cmd> again to get a new code.
       </>
     ),
   },

@@ -1,3 +1,4 @@
+import { authorizationPath } from '@nook/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   createRootRouteWithContext,
@@ -143,7 +144,7 @@ const router = createRouter({
     }),
     createRoute({
       getParentRoute: () => root,
-      path: '/cli/authorize',
+      path: authorizationPath,
       loader: ({ context }) => {
         preloadBuckets(context.queryClient);
       },
