@@ -61,6 +61,30 @@ it('E16: owner actions with overlapping pending reads have exactly one winner', 
     ),
   ).toBe(true);
 });
+it('a denial that read a pending request cannot overwrite an approval committed before its write', async () => {
+  const pending = await createAuthorization(app);
+  held = '/owner-before-batch';
+  const denial = jsonRequest(
+    app,
+    `/api/authorizations/${pending.userCode}/deny`,
+  );
+  await waitFor();
+  held = undefined;
+  expect((await approve(app, pending.userCode)).status).toBe(204);
+  release();
+  const result = await denial;
+  expect(result.status).toBe(409);
+  expect(await responseHasTag(result, 'AlreadyHandled', false)).toBe(true);
+  expect(
+    (
+      await (
+        await app.mf.getD1Database('DB')
+      )
+        .prepare('SELECT status FROM authorizations')
+        .first()
+    )?.status,
+  ).toBe('approved');
+});
 it('E15: polls with overlapping approved reads redeem one token', async () => {
   const pending = await createAuthorization(app);
   expect((await approve(app, pending.userCode)).status).toBe(204);

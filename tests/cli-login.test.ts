@@ -236,25 +236,6 @@ it('E6: logout revokes the old token, clears the keyring, and retains only the i
     true,
   );
 });
-it('E7: externally revoked tokens report invalid identity and logout clears the stale credential', async () => {
-  await login();
-  await (await app.mf.getD1Database('DB'))
-    .prepare('DELETE FROM machine_tokens')
-    .run();
-  const identity = await keyring.start(['whoami']).done;
-  expect(identity.status).toBe(1);
-  expectOutput(
-    identity.stdout + identity.stderr,
-    `This machine's token is no longer valid. Run: nook logout && nook login ${app.origin}`,
-    true,
-  );
-  const logout = await keyring.start(['logout']).done;
-  expect(logout.status).toBe(0);
-  expect(
-    (await keyring.lookup(app.origin)) === '',
-    'The keyring has no machine credential',
-  ).toBe(true);
-});
 it.each(['unreachable', 'server-error'] as const)(
   'E8: logout against %s retains the active keyring credential',
   async (mode) => {

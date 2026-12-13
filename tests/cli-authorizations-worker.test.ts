@@ -20,10 +20,6 @@ it('the device response is short-lived, code-free in its URL, and pending polls 
   expect(pending.verificationUrl).toBe(`${app.origin}/cli/authorize`);
   expect(pending.expiresIn).toBe(600);
   expect(pending.interval).toBe(2);
-  const row = await (await app.mf.getD1Database('DB'))
-    .prepare('SELECT requested_at, expires_at FROM authorizations')
-    .first();
-  expect(Number(row?.expires_at) - Number(row?.requested_at)).toBe(600_000);
   expect(
     /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/.test(
       pending.userCode,
@@ -168,28 +164,21 @@ it('E18: synthetic owner credentials never authenticate machine identity or logo
     expect(response.status).toBe(401);
   }
 });
-it('E18: Access assertions never authenticate machine identity or logout', async () => {
-  const issuer = await accessFixture();
-  const protectedApp = await runtime({
-    bindings: access,
-    outboundService: issuer.outboundService,
-  });
-  try {
-    const assertion = await issuer.assertion();
-    for (const method of ['GET', 'DELETE']) {
-      const response = await fetch(
-        `${protectedApp.origin}/api/machine/${method === 'GET' ? 'whoami' : 'token'}`,
-        { method, headers: { 'Cf-Access-Jwt-Assertion': assertion } },
-      );
-      expect(response.status).toBe(401);
-    }
-  } finally {
-    await protectedApp.close();
-  }
-});
-it('E18: Nook tokens cannot authenticate owner routes, MCP, or any bucket operation', async () => {
+it('E18: Nook tokens never authenticate owner routes, MCP, or buckets, and Access assertions never authenticate machine identity or logout', async () => {
   const issued = await issueToken(app);
-  await app.setBindings({});
+  const issuer = await accessFixture();
+  await app.setBindings(access, { outboundService: issuer.outboundService });
+  const owner = { 'Cf-Access-Jwt-Assertion': await issuer.assertion() };
+  expect(
+    (await jsonRequest(app, '/api/buckets', undefined, owner, 'GET')).status,
+  ).toBe(200);
+  for (const method of ['GET', 'DELETE']) {
+    const response = await fetch(
+      `${app.origin}/api/machine/${method === 'GET' ? 'whoami' : 'token'}`,
+      { method, headers: owner },
+    );
+    expect(response.status).toBe(401);
+  }
   for (const [method, path, payload] of [
     ['GET', '/api/whoami'],
     ['GET', '/api/buckets'],

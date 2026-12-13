@@ -16,6 +16,9 @@ export type AuthorizationPhase =
   | 'denied'
   | 'expired'
   | 'used';
+function authorizationKey(code: string) {
+  return ['authorization', code];
+}
 function terminalPhase(error: unknown) {
   if (!(error instanceof ApiError)) return undefined;
   if (error.tag === 'Expired') return 'expired';
@@ -49,7 +52,7 @@ export function useAuthorizationFlow() {
     setPhase('checking');
     try {
       const request = await queries.fetchQuery({
-        queryKey: ['authorization', code],
+        queryKey: authorizationKey(code),
         queryFn: ({ signal }) =>
           run(
             (api) => api.authorizations.lookup({ params: { userCode: code } }),
@@ -82,12 +85,10 @@ export function useAuthorizationFlow() {
             })
           : api.authorizations.deny({ params: { userCode: code } }),
       );
-      queries.removeQueries({ queryKey: ['authorization', code] });
       setName(name.trim());
       setExpiresAt(expiry);
       setPhase(action === 'approve' ? 'approved' : 'denied');
     } catch (error) {
-      queries.removeQueries({ queryKey: ['authorization', code] });
       if (error instanceof ApiError && error.tag === 'GrantBucketNotFound') {
         setPhase('request');
         await access.missing();
@@ -100,7 +101,7 @@ export function useAuthorizationFlow() {
   }
   useEffect(
     () => () => {
-      queries.removeQueries({ queryKey: ['authorization', code], exact: true });
+      queries.removeQueries({ queryKey: authorizationKey(code), exact: true });
     },
     [code, queries],
   );
@@ -127,7 +128,6 @@ export function useAuthorizationFlow() {
     lookup,
     decide,
     changeCode: () => {
-      queries.removeQueries({ queryKey: ['authorization', code] });
       setFailure(undefined);
       setPhase('code');
     },
