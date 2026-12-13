@@ -49,6 +49,7 @@ const verifierRejections: Readonly<Record<string, Rejection>> = {
   ERR_JWT_EXPIRED: { reason: 'expired' },
   ERR_ACCESS_CERTS_UNAVAILABLE: { reason: 'certs-unavailable' },
   ERR_JOSE_GENERIC: { reason: 'certs-unavailable' },
+  ERR_JWKS_INVALID: { reason: 'certs-unavailable' },
   ERR_JWKS_TIMEOUT: { reason: 'certs-unavailable' },
 };
 const claimRejections: Readonly<Record<string, Rejection>> = {
@@ -84,27 +85,17 @@ function syntheticOwner(request: Request, env: AuthBindings) {
   );
 }
 
-// jose deliberately does not share its pending fetch in Workers. Coalesce the
-// HTTP read into immutable data, then give each request its own Response. Warm
-// requests use jose's cache; expiry and unknown-key refresh still work.
-function certsFetcher() {
-  let pending: Promise<{ status: number; body: string }> | undefined;
-  return async (url: string, init: RequestInit) => {
-    pending ??= fetch(url, init)
-      .then(async (response) => ({
-        status: response.status,
-        body: await response.text(),
-      }))
-      .catch(() => {
-        // Drop network errors at this boundary; they can contain the issuer.
-        throw new CertsUnavailable();
-      })
-      .finally(() => {
-        pending = undefined;
-      });
-    const result = await pending;
-    return new Response(result.body, { status: result.status });
-  };
+async function fetchCerts(url: string, init: RequestInit) {
+  try {
+    const response = await fetch(url, init);
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new CertsUnavailable();
+    }
+    return response;
+  } catch {
+    throw new CertsUnavailable();
+  }
 }
 
 let cachedKeys: { issuer: string; keys: JWTVerifyGetKey } | undefined;
@@ -114,7 +105,7 @@ function keysFor(issuer: string): JWTVerifyGetKey {
     cachedKeys = {
       issuer,
       keys: createRemoteJWKSet(new URL('/cdn-cgi/access/certs', issuer), {
-        [customFetch]: certsFetcher(),
+        [customFetch]: fetchCerts,
       }),
     };
   }

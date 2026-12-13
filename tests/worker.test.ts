@@ -389,7 +389,7 @@ describe('E1 / installation E5: Access identity through HTTP to the built Worker
   });
 });
 
-it('E2: concurrent and warm owner requests share one JWKS fetch in an isolate', async () => {
+it('E2: concurrent cold requests succeed and warm owner requests reuse cached JWKS in an isolate', async () => {
   const fresh = await accessFixture();
   const isolate = await runtime({
     bindings: access,
@@ -402,15 +402,83 @@ it('E2: concurrent and warm owner requests share one JWKS fetch in an isolate', 
         headers: { 'Cf-Access-Jwt-Assertion': token },
       });
     const cold = await Promise.all(Array.from({ length: 8 }, send));
+    const afterCold = fresh.fetched.length;
     const warm = await Promise.all(Array.from({ length: 8 }, send));
     expect([...cold, ...warm].map((response) => response.status)).toEqual(
       Array(16).fill(200),
     );
-    expect(fresh.fetched).toEqual([
-      `${access.ACCESS_ISSUER}/cdn-cgi/access/certs`,
-    ]);
+    expect(afterCold).toBeGreaterThanOrEqual(1);
+    expect(fresh.fetched).toHaveLength(afterCold);
+    expect(new Set(fresh.fetched)).toEqual(
+      new Set([`${access.ACCESS_ISSUER}/cdn-cgi/access/certs`]),
+    );
   } finally {
     await isolate.close();
+  }
+});
+
+it('E2: a stalled cold JWKS fetch does not block or poison later requests on the same isolate', async () => {
+  const fresh = await accessFixture();
+  let attempts = 0;
+  let releaseFirst!: () => void;
+  const firstStarted = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let finishFirst!: () => void;
+  const holdFirst = new Promise<void>((resolve) => {
+    finishFirst = resolve;
+  });
+  const server = createServer(async (request, response) => {
+    attempts++;
+    if (attempts === 1) {
+      releaseFirst();
+      await holdFirst;
+    }
+    const result = await fresh.outboundService(
+      new Request(new URL(request.url ?? '/', access.ACCESS_ISSUER)),
+    );
+    response.writeHead(result.status).end(await result.text());
+  });
+  await new Promise<void>((accept) => server.listen(0, '127.0.0.1', accept));
+  const address = server.address();
+  if (typeof address !== 'object' || !address)
+    throw new Error('Synthetic JWKS server unavailable');
+  let isolate: Awaited<ReturnType<typeof runtime>> | undefined;
+  try {
+    isolate = await runtime({
+      bindings: access,
+      outboundService: {
+        external: { address: `127.0.0.1:${address.port}`, http: {} },
+      },
+    });
+    const token = await fresh.assertion();
+    const firstAbort = new AbortController();
+    const first = fetch(`${isolate.origin}/api/whoami`, {
+      headers: { 'Cf-Access-Jwt-Assertion': token },
+      signal: firstAbort.signal,
+    }).catch(() => undefined);
+    await firstStarted;
+    firstAbort.abort();
+    await first;
+    const second = await fetch(`${isolate.origin}/api/whoami`, {
+      headers: { 'Cf-Access-Jwt-Assertion': token },
+      signal: AbortSignal.timeout(1500),
+    });
+    expect(second.status).toBe(200);
+    expect(attempts).toBe(2);
+    const warm = await fetch(`${isolate.origin}/api/whoami`, {
+      headers: { 'Cf-Access-Jwt-Assertion': token },
+      signal: AbortSignal.timeout(1500),
+    });
+    expect(warm.status).toBe(200);
+    expect(attempts).toBe(2);
+  } finally {
+    finishFirst();
+    await isolate?.close();
+    await new Promise<void>((accept) => {
+      server.close(() => accept());
+      server.closeAllConnections();
+    });
   }
 });
 
