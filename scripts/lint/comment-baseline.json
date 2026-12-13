@@ -111,7 +111,6 @@
   "tests/audit-pending-writes.test.ts": 1,
   "tests/audit-web.test.ts": 1,
   "tests/authorization-buckets-recovery-web.test.ts": 1,
-  "tests/authorization-buckets-refresh-web.test.ts": 1,
   "tests/browser-isolation.test.ts": 1,
   "tests/buckets-migrations.test.ts": 3,
   "tests/captures/memory-files-owner.capture.ts": 1,
