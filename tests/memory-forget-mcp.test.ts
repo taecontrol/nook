@@ -375,11 +375,16 @@ describe.each(['owner', 'machine'] as const)('Forget #13: %s', (endpoint) => {
           )
           .run();
       }
+      expect((await fetch(`${app.origin}/api/buckets`)).status).toBe(401);
       await expect
-        .poll(() => logs.length, {
-          message: 'The failing forgets emitted runtime diagnostics',
-        })
-        .toBeGreaterThan(logsBefore);
+        .poll(
+          () =>
+            logs
+              .slice(logsBefore)
+              .some((line) => line.includes('"event":"auth-rejected"')),
+          { message: 'Worker console output reaches the private log' },
+        )
+        .toBe(true);
       expect(
         logs.some((message) => message.includes(uniqueTerm)),
         'Storage failures never log memory content',

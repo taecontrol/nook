@@ -522,11 +522,16 @@ describe.each(['owner', 'machine'] as const)('%s Memory MCP', (endpoint) => {
           }),
           'Service unavailable. Try again later.',
         );
+        expect((await fetch(`${app.origin}/api/buckets`)).status).toBe(401);
         await expect
-          .poll(() => logs.length, {
-            message: 'The failing remember emitted runtime diagnostics',
-          })
-          .toBeGreaterThan(logsBefore);
+          .poll(
+            () =>
+              logs
+                .slice(logsBefore)
+                .some((line) => line.includes('"event":"auth-rejected"')),
+            { message: 'Worker console output reaches the private log' },
+          )
+          .toBe(true);
         expect(await memoryCounts(app)).toEqual({ memories: 0, versions: 0 });
       } finally {
         await db.prepare('DROP TRIGGER fail_memory').run();
