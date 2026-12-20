@@ -587,13 +587,13 @@ The load-time stage uses the unchanged 9 Mbps down, 3 Mbps up, 85 ms latency pro
 
 ## Memory search
 
-Issue #11 uses the production Worker bundle, migrated D1, and its genuine scheduled handler under Miniflare. MCP tests cover both protocols and both owner and machine endpoints; the revoked-token case runs on the machine endpoint only. Chromium uses the existing temporary-profile launcher and host-resource tripwire. `pnpm verify` needs no Cloudflare account or credential.
+Issue #11 uses the production Worker bundle, migrated D1, and its genuine scheduled handler under Miniflare. The search tool has no protocol- or endpoint-specific code, so its MCP tests run once, on the 2026-07-28 protocol and the machine endpoint; `mcp-transport.test.ts` and `memory-mcp.test.ts` keep both protocol revisions, and owner MCP search runs in `memory-files-mcp.test.ts`, `memory-update-search.test.ts` and `memory-forget-search.test.ts`. Chromium uses the existing temporary-profile launcher and host-resource tripwire. `pnpm verify` needs no Cloudflare account or credential.
 
 | Example | Evidence |
 | --- | --- |
 | E1–E3 | `memory-search-mcp.test.ts`: recorded cross-language ranking, compact fields without content, exact words, accents, case and prefix matches. |
-| E4–E6 | The same MCP matrix: D1 lineage and grant enforcement, including a vector index that ignores its filter, missing/forbidden buckets, and all required tags. |
-| E7–E10 | The same matrix: exact validation messages, hostile FTS text, empty and capped results, sanitized real D1 failure, both meaning failures, and revoked tokens before AI/index calls. |
+| E4–E6 | The same MCP suite: D1 lineage and grant enforcement, with a vector index that honors or ignores its filter, missing/forbidden buckets, and all required tags. |
+| E7–E10 | The same suite: exact validation messages, hostile FTS text, empty and capped results, sanitized real D1 failure, both meaning failures, and revoked tokens before AI/index calls. |
 | E11–E16 | `memory-search-sync.test.ts`: immediate keyword visibility, controlled delayed vectors, failed post-write repair, previous-schema backfill, 50-row Cron budget, model changes, stale/orphan filtering, guarded late writes, and duplicate/concurrent remembers. Every migrated fixture is found by keyword and meaning. |
 | E17–E19 | `memory-search-web.test.ts`: exact 250 ms debounce and immediate Enter, URL reload/Back/bucket/scope retention, keyboard movement, reader preservation, highlights/badges, twenty-result cap, genuine loading/error/retry, incomplete/empty/fresh states, and stable column positions at both widths. Phone content flows vertically; desktop column sizes and each fixed header stay unchanged. |
 | E20 | The idle browser case observes the real HTTP boundary and requires zero search, embedding and vector requests. `load-time.test.ts` and `verify:load-time` retain the 1000 ms cold-open and 100 ms intent-navigation budgets; `memory-load-time.test.ts` proves the production measurement conditions. |
