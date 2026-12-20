@@ -319,6 +319,11 @@ describe.each(['owner', 'machine'] as const)('Update #12: %s', (endpoint) => {
     });
   once.each([
     [{ content: '' }, 'Enter memory content.'],
+    [{ tags: ['deploy', 'deploy'] }, 'Use each tag only once.'],
+    [
+      { workingDirectory: 'relative' },
+      'Working directory must be an absolute path of 1 to 4096 bytes.',
+    ],
     [{ expectedVersion: 0 }, 'Use a positive integer for expectedVersion.'],
     [
       { expectedVersion: undefined },
