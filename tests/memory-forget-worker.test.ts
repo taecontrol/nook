@@ -98,7 +98,6 @@ it('E17: the owner route rejects machine credentials, foreign Origin and outside
   );
   expect(denied.status).toBe(404);
   const machine = await seedMemoryMachine(app);
-  await app.setBindings({});
   expect(
     (await remove('1', { Authorization: `Bearer ${machine.token}` })).status,
   ).toBe(401);

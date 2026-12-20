@@ -370,7 +370,7 @@ describe.each(['owner', 'machine'] as const)('%s Memory MCP', (endpoint) => {
         { content: `${'é'.repeat(8192)}a` },
         'Memory content can be at most 16 KiB.',
       ],
-      ['blank', { content: ' \n\t ' }],
+      ['blank', { content: ' \n\t ' }, 'Enter memory content.'],
       ['NUL', { content: 'a\0b' }, 'Memory content cannot contain NUL.'],
       [
         'surrogate',
@@ -382,24 +382,37 @@ describe.each(['owner', 'machine'] as const)('%s Memory MCP', (endpoint) => {
         { tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) },
         'A memory can have at most 10 tags.',
       ],
-      ['uppercase', { tags: ['Deploy'] }],
-      ['duplicate', { tags: ['deploy', 'deploy'] }],
-      ['33 characters', { tags: ['a'.repeat(33)] }],
-      ['grammar', { tags: ['bad--tag'] }],
-      ['path tag', { tags: ['work/acme'] }],
-      ['relative directory', { workingDirectory: 'code/acme' }],
+      ['uppercase', { tags: ['Deploy'] }, 'Use lowercase letters: deploy'],
+      ['duplicate', { tags: ['deploy', 'deploy'] }, 'Use each tag only once.'],
+      [
+        '33 characters',
+        { tags: ['a'.repeat(33)] },
+        'Each segment can have at most 32 characters.',
+      ],
+      [
+        'grammar',
+        { tags: ['bad--tag'] },
+        'Use lowercase letters, digits, and single hyphens in each segment.',
+      ],
+      [
+        'path tag',
+        { tags: ['work/acme'] },
+        'Use lowercase letters, digits, and single hyphens in each tag.',
+      ],
+      [
+        'relative directory',
+        { workingDirectory: 'code/acme' },
+        'Working directory must be an absolute path of 1 to 4096 bytes.',
+      ],
     ])(
       'E11/E33: invalid %s writes nothing and never echoes content',
-      async (label, input, message?: string) => {
+      async (_label, input, message) => {
         const result = await call('remember', {
           bucket: 'work/acme',
           content: 'synthetic-failed-write-content',
           ...input,
         });
-        expect(result.isError).toBe(true);
-        if (label === 'uppercase')
-          expectToolError(result, 'Use lowercase letters: deploy');
-        if (message) expectToolError(result, message);
+        expectToolError(result, message);
         expectPrivate(JSON.stringify(result) + logs.join('\n'), [
           'synthetic-failed-write-content',
           token,
@@ -500,6 +513,7 @@ describe.each(['owner', 'machine'] as const)('%s Memory MCP', (endpoint) => {
           "CREATE TRIGGER fail_memory BEFORE INSERT ON memory_versions BEGIN SELECT RAISE(ABORT, 'synthetic-failed-write-content'); END",
         )
         .run();
+      const logsBefore = logs.length;
       try {
         expectToolError(
           await call('remember', {
@@ -508,6 +522,11 @@ describe.each(['owner', 'machine'] as const)('%s Memory MCP', (endpoint) => {
           }),
           'Service unavailable. Try again later.',
         );
+        await expect
+          .poll(() => logs.length, {
+            message: 'The failing remember emitted runtime diagnostics',
+          })
+          .toBeGreaterThan(logsBefore);
         expect(await memoryCounts(app)).toEqual({ memories: 0, versions: 0 });
       } finally {
         await db.prepare('DROP TRIGGER fail_memory').run();

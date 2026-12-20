@@ -329,6 +329,7 @@ describe.each(['owner', 'machine'] as const)('Forget #13: %s', (endpoint) => {
       expect(
         (await client.listTools()).tools.some((t) => t.name === 'forget'),
       ).toBe(true);
+      const logsBefore = logs.length;
       for (const [table, event] of [
         ['memory_vector_removals', 'INSERT'],
         ['memories', 'DELETE'],
@@ -369,6 +370,11 @@ describe.each(['owner', 'machine'] as const)('Forget #13: %s', (endpoint) => {
           )
           .run();
       }
+      await expect
+        .poll(() => logs.length, {
+          message: 'The failing forgets emitted runtime diagnostics',
+        })
+        .toBeGreaterThan(logsBefore);
       expect(
         logs.some((message) => message.includes(uniqueTerm)),
         'Storage failures never log memory content',

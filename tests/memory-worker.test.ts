@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlerForPrincipal } from '../apps/worker/src/index.ts';
+import { access } from './support/access.ts';
 import { expectToolError } from './support/mcp.ts';
 import {
   listMemoryPage,
@@ -114,7 +115,14 @@ it('E22: tree counts are per bucket, include empty buckets and exclude paths out
     new Request('http://nook.test/api/memories/counts'),
   );
   expect(restricted.status).toBe(200);
-  expect(JSON.stringify(await restricted.json())).not.toContain('personal');
+  expect(await restricted.json()).toEqual({
+    counts: [
+      { bucket: 'me', count: 2 },
+      { bucket: 'work', count: 2 },
+      { bucket: 'work/acme', count: 3 },
+      { bucket: 'work/acme/api', count: 0 },
+    ],
+  });
 });
 
 it('E18: tied creation times page 25/25/25/15 without gaps or repeats and reject modified or cross-bucket cursors', async () => {
@@ -361,7 +369,7 @@ it('E20/E33: restricted handlers forbid sibling lists and mask detail; the owner
   );
   expect(allowed.status).toBe(200);
   const machine = await seedMemoryMachine(app);
-  await app.setBindings({});
+  await app.setBindings(access);
   try {
     for (const path of [
       '/api/memories?bucket=work',

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { handlerForPrincipal } from '../apps/worker/src/index.ts';
+import { access } from './support/access.ts';
 import { deferred } from './support/machines.ts';
 import {
   memoryClient,
@@ -134,7 +135,7 @@ it('E20/E21: existing memories have one exact version, grant denials are 404, an
     expect(await denied.text()).not.toContain('private history text');
   }
   const machine = await seedMemoryMachine(app);
-  await app.setBindings({});
+  await app.setBindings(access);
   try {
     for (const path of [
       `/api/memories/${memoryId(1)}/versions`,

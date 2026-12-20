@@ -28,6 +28,14 @@ it.each([UpdateMemory, ForgetMemory])(
   },
 );
 
+it('HTTP forget declares the InvalidMemory error reference', () => {
+  expect(
+    JSON.stringify(
+      OpenApi.fromApi(Api).paths['/api/memories/{id}']?.delete?.responses,
+    ),
+  ).toContain('"#/components/schemas/nook_InvalidMemoryEncoded"');
+});
+
 it.each(['/api/memories', '/api/memories/search'])(
   'HTTP %s declares only reachable memory errors',
   (path) => {
