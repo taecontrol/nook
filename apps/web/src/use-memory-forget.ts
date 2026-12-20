@@ -20,7 +20,7 @@ import {
 import { type MemorySearch, memoryLocation } from './memory-location';
 import { focusSoon, useConfirmTarget } from './use-confirm-target';
 
-export const memoryRowSelector = (id: string) =>
+const memoryRowSelector = (id: string) =>
   `[data-memory-row="${id}"], [data-search-result="${id}"]`;
 function shownElement(selector: string) {
   return (

@@ -50,7 +50,7 @@ export async function refreshChanged(queries: QueryClient, id: string) {
   });
 }
 
-export async function readForgetOutcome(id: string) {
+async function readForgetOutcome(id: string) {
   try {
     return await runApi((api) => api.memories.get({ params: { id } }));
   } catch (error) {
