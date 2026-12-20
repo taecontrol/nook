@@ -30,6 +30,7 @@ import {
 } from '@nook/contract';
 import { Effect, Schema } from 'effect';
 import { HttpApiError } from 'effect/http-api';
+import type { Statement } from 'effect/sql';
 import { type FileActor, ownerFileActor } from './audit.ts';
 import { decodeBase64UrlText, encodeBase64UrlText } from './base64url.ts';
 import { authorizeBucket, bucketExists, bucketNotFound } from './buckets.ts';
@@ -436,6 +437,22 @@ export const memoryStore = (
       memoryBucketFor(grant, id, write).pipe(
         Effect.provideService(D1Client.D1Client, sql),
       );
+    const readWithBucketCheck = <A>(
+      bucket: string,
+      statement: Statement.Statement<A>,
+    ) =>
+      Effect.gen(function* () {
+        const [exists, rows] = yield* sql
+          .batch([
+            sql<{
+              has_bucket: number;
+            }>`SELECT ${bucketExists(sql, bucket)} AS has_bucket`,
+            statement,
+          ])
+          .pipe(unavailable);
+        if (!exists[0]?.has_bucket) return yield* Effect.fail(bucketNotFound());
+        return rows;
+      });
     return {
       forget: (
         input: { id: string; expectedVersion?: unknown },
@@ -568,16 +585,7 @@ export const memoryStore = (
           const keywordQuery = expression
             ? sql`SELECT ${searchColumns}, snippet(memories_fts, 0, ${delimiter}, ${delimiter}, '…', 40) AS keyword_snippet FROM memories_fts JOIN memories m ON m.seq=memories_fts.rowid JOIN memory_versions v ON v.memory_id=m.id AND v.version=m.current_version WHERE memories_fts MATCH ${expression} AND ${sql.in('m.bucket', paths)} AND ${tagged} ORDER BY bm25(memories_fts), m.created_at DESC, m.id DESC LIMIT ${memoryBounds.keywordCandidates}`
             : sql`SELECT ${searchColumns} FROM memories m JOIN memory_versions v ON v.memory_id=m.id AND v.version=m.current_version WHERE 0`;
-          const [exists, rawKeyword] = yield* sql
-            .batch([
-              sql<{
-                has_bucket: number;
-              }>`SELECT ${bucketExists(sql, bucket)} AS has_bucket`,
-              keywordQuery,
-            ])
-            .pipe(unavailable);
-          if (!exists[0]?.has_bucket)
-            return yield* Effect.fail(bucketNotFound());
+          const rawKeyword = yield* readWithBucketCheck(bucket, keywordQuery);
           const keyword = yield* decodedRows(SearchRow, rawKeyword);
           const meaning = yield* index.query(query, paths).pipe(
             Effect.map((hits) => ({
@@ -671,16 +679,10 @@ export const memoryStore = (
           const boundary = after
             ? sql`(m.created_at < ${after.at} OR (m.created_at=${after.at} AND m.id < ${after.id}))`
             : sql`1`;
-          const [exists, raw] = yield* sql
-            .batch([
-              sql<{
-                has_bucket: number;
-              }>`SELECT ${bucketExists(sql, bucket)} AS has_bucket`,
-              sql`SELECT ${columns} FROM memories m JOIN memory_versions v ON v.memory_id=m.id AND v.version=m.current_version WHERE ${sql.in('m.bucket', paths)} AND ${boundary} ORDER BY m.created_at DESC, m.id DESC LIMIT ${memoryBounds.pageSize + 1}`,
-            ])
-            .pipe(unavailable);
-          if (!exists[0]?.has_bucket)
-            return yield* Effect.fail(bucketNotFound());
+          const raw = yield* readWithBucketCheck(
+            bucket,
+            sql`SELECT ${columns} FROM memories m JOIN memory_versions v ON v.memory_id=m.id AND v.version=m.current_version WHERE ${sql.in('m.bucket', paths)} AND ${boundary} ORDER BY m.created_at DESC, m.id DESC LIMIT ${memoryBounds.pageSize + 1}`,
+          );
           const rows = yield* decodedRows(Row, raw);
           return yield* Effect.tryPromise(() =>
             memoryPage(rows, bucket, scope),
