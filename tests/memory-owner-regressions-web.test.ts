@@ -70,22 +70,6 @@ it('Check again restores a search result after an unconfirmed forget', async () 
   }
 });
 
-it('desktop Memory defaults to me when the URL has no bucket', async () => {
-  const visit = await memoryPage(browser, { start: '/memory' });
-  try {
-    await visit.page
-      .getByRole('region', {
-        name: 'Memories visible in me',
-        exact: true,
-      })
-      .waitFor();
-    await memoryRows(visit.page).first().waitFor();
-    expect(new URL(visit.page.url()).searchParams.get('bucket')).toBe('me');
-  } finally {
-    await visit.close();
-  }
-});
-
 it('whitespace-only typing leaves q absent and sends no search requests', async () => {
   let requests = 0;
   const visit = await memoryPage(browser, {

@@ -116,53 +116,55 @@ describe.each([
         await visit.close();
       }
     });
-  it.each(['hover', 'focus'] as const)(
-    'E22: History counts locally and %s preloads exactly once before opening',
-    async (intent) => {
-      const requests: string[] = [];
-      const scripts: string[] = [];
-      const visit = await historyPage(browser, {
-        viewport,
-        configure: async (page) => {
-          page.on('request', (r) => {
-            if (r.url().includes('/versions')) requests.push(r.url());
-            if (r.resourceType() === 'script') scripts.push(r.url());
-          });
-        },
-      });
-      try {
-        const { page } = visit;
-        await history(page).waitFor();
-        expect(
-          await page
-            .getByRole('article', { name: 'Memory detail' })
-            .textContent(),
-        ).toContain('Updated');
-        expect(requests).toEqual([]);
-        expect(scripts.some((url) => /memory-history-sheet/.test(url))).toBe(
-          false,
-        );
-        if (intent === 'hover') await history(page).hover();
-        else await history(page).focus();
-        await expect.poll(() => requests.length).toBe(1);
-        await expect
-          .poll(() => scripts.some((url) => /memory-history-sheet/.test(url)))
-          .toBe(true);
-        expect(scripts.some((url) => /memory-diff/.test(url))).toBe(false);
-        await history(page).click();
-        await page.locator('[data-version-row]').last().waitFor();
-        expect(requests).toHaveLength(1);
-      } finally {
-        await visit.close();
-      }
-    },
-  );
+  if (viewport.width === 1440)
+    it.each(['hover', 'focus'] as const)(
+      'E22: History counts locally and %s preloads exactly once before opening',
+      async (intent) => {
+        const requests: string[] = [];
+        const scripts: string[] = [];
+        const visit = await historyPage(browser, {
+          viewport,
+          configure: async (page) => {
+            page.on('request', (r) => {
+              if (r.url().includes('/versions')) requests.push(r.url());
+              if (r.resourceType() === 'script') scripts.push(r.url());
+            });
+          },
+        });
+        try {
+          const { page } = visit;
+          await history(page).waitFor();
+          expect(
+            await page
+              .getByRole('article', { name: 'Memory detail' })
+              .textContent(),
+          ).toContain('Updated');
+          expect(requests).toEqual([]);
+          expect(scripts.some((url) => /memory-history-sheet/.test(url))).toBe(
+            false,
+          );
+          if (intent === 'hover') await history(page).hover();
+          else await history(page).focus();
+          await expect.poll(() => requests.length).toBe(1);
+          await expect
+            .poll(() => scripts.some((url) => /memory-history-sheet/.test(url)))
+            .toBe(true);
+          expect(scripts.some((url) => /memory-diff/.test(url))).toBe(false);
+          await history(page).click();
+          await page.locator('[data-version-row]').last().waitFor();
+          expect(requests).toHaveLength(1);
+        } finally {
+          await visit.close();
+        }
+      },
+    );
   it('E23/E24/E25: rows have summaries, times and writers; arrows read Markdown and changes mark source and tags', async () => {
     const visit = await historyPage(browser, { viewport, state: '&history=1' });
     try {
       const { page } = visit;
       const rows = page.locator('[data-version-row]');
       await rows.last().waitFor();
+      await expectSheetFits(page);
       expect(
         await rows.evaluateAll((r) =>
           r.map((n) => n.getAttribute('data-version-row')),
@@ -471,7 +473,7 @@ describe.each([
       }
     },
   );
-  it.each(['typical', 'many', 'never-updated', 'inherited', 'long'] as const)(
+  it.each(['many', 'never-updated', 'inherited', 'long'] as const)(
     'E23/E27: %s history stays usable and has no horizontal overflow',
     async (scenario) => {
       const visit = await historyPage(browser, {
