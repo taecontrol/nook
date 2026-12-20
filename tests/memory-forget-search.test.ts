@@ -235,7 +235,7 @@ it('E8/E16: sixty removals are bounded to fifty, exclude live IDs, and leave a b
   await sweep(at + 5 * 60_000);
   expect(app.services.deletions).toHaveLength(1);
   expect(app.services.deletions[0]).toHaveLength(50);
-  expect(app.services.inspections.every((ids) => ids.length <= 50)).toBe(true);
+  expect(app.services.inspections.flat()).toHaveLength(50);
   expect(app.services.deletions.flat()).not.toContain(live);
   app.services.advance();
   await sweep(at + 30 * 60_000);

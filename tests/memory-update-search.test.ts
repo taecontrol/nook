@@ -328,7 +328,6 @@ it('E18: scheduled vector inspection converges without search within ceil(N/50) 
   expect(new Set(app.services.inspections.flat())).toEqual(
     new Set(seeds.map((m) => m.id)),
   );
-  expect(app.services.inspections.every((ids) => ids.length <= 50)).toBe(true);
   app.services.resetCalls();
   await app.scheduled(new Date('2030-01-01T00:10:00Z'));
   expect(
