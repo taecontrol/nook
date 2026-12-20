@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import worker from '../apps/worker/src/index.ts';
 import { vectorizeIdLimits } from '../scripts/search-stand-ins.ts';
 import {
   type MemoryFixture,
@@ -176,6 +177,39 @@ it.each([
       stage,
       error,
     });
+  },
+);
+
+it.each(['AI and Vectorize', 'Vectorize'] as const)(
+  'a scheduled run without %s logs that meaning search is unavailable',
+  async (missing) => {
+    const [kept, forgotten, pending] = corpus(3);
+    await indexed([kept, forgotten], model);
+    await forgetMemory(app, forgotten.id);
+    await seedMemories(app, [pending]);
+    const DB = await app.mf.getD1Database('DB');
+    const AI =
+      missing === 'Vectorize'
+        ? { run: async () => ({ data: [Array<number>(1024).fill(1)] }) }
+        : undefined;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await worker.scheduled(
+        { cron: '*/5 * * * *', scheduledTime: at(0).getTime(), noRetry() {} },
+        { DB, AI },
+      );
+      expect(log.mock.calls).toEqual(
+        ['sweep', 'embedding', 'inspection'].map((stage) => [
+          JSON.stringify({
+            event: 'memory-sync-failed',
+            stage,
+            error: 'Meaning search is unavailable.',
+          }),
+        ]),
+      );
+    } finally {
+      log.mockRestore();
+    }
   },
 );
 
