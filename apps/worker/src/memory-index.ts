@@ -61,24 +61,36 @@ export async function vectorBucket(path: string) {
   return (await sha256(path)).slice(0, 32);
 }
 
-function inBatches<A>(
+function inBatches<A, E>(
   ids: readonly string[],
   size: number,
-  call: (batch: string[]) => Promise<A>,
+  call: (batch: string[]) => Effect.Effect<A, E>,
 ) {
-  return Effect.forEach(Arr.chunksOf(ids, size), (batch) =>
-    Effect.tryPromise(() => call(batch)),
-  );
+  return Effect.forEach(Arr.chunksOf(ids, size), call);
+}
+
+function callWithSearchBinding<B, A>(
+  read: () => B | undefined,
+  call: (binding: B) => Promise<A>,
+) {
+  return Effect.tryPromise(() => {
+    const binding = read();
+    if (!binding) throw new Error('Meaning search is unavailable.');
+    return call(binding);
+  });
 }
 
 export function memoryIndex(env: SearchBindings = {}) {
   const model = env.EMBEDDING_MODEL ?? '@cf/baai/bge-m3';
+  const callIndex = <A>(
+    call: (index: NonNullable<SearchBindings['MEMORY_INDEX']>) => Promise<A>,
+  ) => callWithSearchBinding(() => env.MEMORY_INDEX, call);
   const embed = (text: string[]) =>
     Effect.gen(function* () {
-      const raw = yield* Effect.tryPromise(() => {
-        if (!env.AI) throw new Error('Meaning search is unavailable.');
-        return env.AI.run(model, { text, truncate_inputs: true });
-      });
+      const raw = yield* callWithSearchBinding(
+        () => env.AI,
+        (ai) => ai.run(model, { text, truncate_inputs: true }),
+      );
       const { data } = yield* Schema.decodeUnknownEffect(Embeddings)(raw);
       if (
         data.length !== text.length ||
@@ -96,26 +108,22 @@ export function memoryIndex(env: SearchBindings = {}) {
     markerSql: (sql: SqlClient.SqlClient, hash: Statement.Fragment) =>
       sql`${model} || ':' || ${hash}`,
     remove: (ids: string[]) =>
-      inBatches(ids, memoryBounds.vectorDeleteIds, (batch) => {
-        if (!env.MEMORY_INDEX)
-          throw new Error('Meaning search is unavailable.');
-        return env.MEMORY_INDEX.deleteByIds(batch);
-      }),
+      inBatches(ids, memoryBounds.vectorDeleteIds, (batch) =>
+        callIndex((index) => index.deleteByIds(batch)),
+      ),
     query: (query: string, paths: readonly string[]) =>
       Effect.gen(function* () {
         const [values] = yield* embed([query]);
         const bucket = yield* Effect.promise(() =>
           Promise.all(paths.map(vectorBucket)),
         );
-        const raw = yield* Effect.tryPromise(() => {
-          if (!env.MEMORY_INDEX)
-            throw new Error('Meaning search is unavailable.');
-          return env.MEMORY_INDEX.query([...values], {
+        const raw = yield* callIndex((index) =>
+          index.query([...values], {
             topK: memoryBounds.meaningTopK,
             returnMetadata: 'all',
             filter: { bucket: { $in: bucket } },
-          });
-        });
+          }),
+        );
         const { matches } = yield* Schema.decodeUnknownEffect(Matches)(raw);
         return matches.slice(0, memoryBounds.meaningTopK).map(
           (hit, i): MeaningHit => ({
@@ -127,14 +135,8 @@ export function memoryIndex(env: SearchBindings = {}) {
       }),
     inspect: (ids: string[]) =>
       Effect.gen(function* () {
-        const raw = yield* inBatches(
-          ids,
-          memoryBounds.vectorGetIds,
-          (batch) => {
-            if (!env.MEMORY_INDEX)
-              throw new Error('Meaning search is unavailable.');
-            return env.MEMORY_INDEX.getByIds(batch);
-          },
+        const raw = yield* inBatches(ids, memoryBounds.vectorGetIds, (batch) =>
+          callIndex((index) => index.getByIds(batch)),
         );
         const vectors = yield* Schema.decodeUnknownEffect(InspectedVectors)(
           raw.flat(),
@@ -183,11 +185,7 @@ export function memoryIndex(env: SearchBindings = {}) {
         const ids = new Set(accepted.map((row) => row.id));
         const fresh = vectors.filter((v) => ids.has(v.id));
         if (!fresh.length) return accepted;
-        yield* Effect.tryPromise(() => {
-          if (!env.MEMORY_INDEX)
-            throw new Error('Meaning search is unavailable.');
-          return env.MEMORY_INDEX.upsert(fresh);
-        });
+        yield* callIndex((index) => index.upsert(fresh));
         return accepted;
       }),
   };

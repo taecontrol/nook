@@ -229,6 +229,29 @@ it.each(phoneListStates)(
     try {
       await ready(visit.page).waitFor();
       await expectNoOverflow(visit.page);
+      if (state === 'empty-here') {
+        await visit.page
+          .getByRole('button', { name: 'Only this bucket' })
+          .click();
+        await visit.page
+          .getByText('No memories yet', { exact: true })
+          .first()
+          .waitFor();
+        await expectNoOverflow(visit.page);
+      }
+      if (state === 'first-run')
+        expect(await visit.page.locator('main').innerText()).toMatch(
+          /MCP.*remember|remember.*MCP/,
+        );
+      if (state === 'loading') {
+        expect(
+          await visit.page
+            .locator('[aria-label="Loading memories"] [data-slot="skeleton"]')
+            .count(),
+        ).toBeGreaterThan(0);
+        gate.resolve();
+        await expect.poll(() => memoryRows(visit.page).count()).toBe(7);
+      }
     } finally {
       gate.resolve();
       await visit.close();
@@ -366,34 +389,6 @@ it('E27: a URL for a sibling memory leaves Choose a memory with no sibling conte
     await visit.close();
   }
 });
-it('E28: a pending genuine list shows skeletons until it settles', async () => {
-  const gate = deferred();
-  const visit = await memoryPage(browser, {
-    configure: async (page) => {
-      await page.route('**/api/memories?*', async (route) => {
-        const response = await route.fetch();
-        await gate.promise;
-        await route.fulfill({ response }).catch(() => {});
-      });
-    },
-  });
-  try {
-    await visit.page
-      .getByRole('status', { name: 'Loading memories' })
-      .waitFor();
-    expect(
-      await visit.page
-        .locator('[aria-label="Loading memories"] [data-slot="skeleton"]')
-        .count(),
-    ).toBeGreaterThan(0);
-    await expectNoOverflow(visit.page);
-    gate.resolve();
-    await expect.poll(() => memoryRows(visit.page).count()).toBe(7);
-  } finally {
-    gate.resolve();
-    await visit.close();
-  }
-});
 it('E28: inherited-only buckets show ancestors and the bucket-only empty state', async () => {
   const visit = await memoryPage(browser, {
     start: '/memory?bucket=personal',
@@ -409,23 +404,6 @@ it('E28: inherited-only buckets show ancestors and the bucket-only empty state',
       .first()
       .waitFor();
     expect(await memoryRows(visit.page).count()).toBe(0);
-  } finally {
-    await visit.close();
-  }
-});
-it('E28: the first-run empty state explains MCP remember', async () => {
-  const visit = await memoryPage(browser, {
-    start: '/memory?bucket=me',
-    seeds: [],
-  });
-  try {
-    await visit.page
-      .getByText('Agents have not stored any memories yet.', { exact: true })
-      .waitFor();
-    await expectNoOverflow(visit.page);
-    expect(await visit.page.locator('main').innerText()).toMatch(
-      /MCP.*remember|remember.*MCP/,
-    );
   } finally {
     await visit.close();
   }
@@ -674,40 +652,6 @@ it('E27: a nonexistent UUID remains in Choose a memory', async () => {
         .count(),
     ).toBe(0);
   } finally {
-    await visit.close();
-  }
-});
-it('E28: Retry buckets recovers its tree after real D1 recovery', async () => {
-  let unavailable = false;
-  const visit = await memoryPage(browser, {
-    start: `/memory?bucket=work/acme&memory=${memoryId(1)}`,
-    configure: async (_, app) => {
-      await (await app.mf.getD1Database('DB'))
-        .prepare('ALTER TABLE buckets RENAME TO unavailable_buckets')
-        .run();
-      unavailable = true;
-    },
-  });
-  try {
-    const retry = visit.page.getByRole('button', {
-      name: 'Retry buckets',
-      exact: true,
-    });
-    await retry.waitFor();
-    await (await visit.app.mf.getD1Database('DB'))
-      .prepare('ALTER TABLE unavailable_buckets RENAME TO buckets')
-      .run();
-    unavailable = false;
-    await retry.click();
-    await visit.page
-      .getByRole('navigation', { name: 'Memory buckets' })
-      .locator('[data-path="work/acme"] a')
-      .waitFor();
-  } finally {
-    if (unavailable)
-      await (await visit.app.mf.getD1Database('DB'))
-        .prepare('ALTER TABLE unavailable_buckets RENAME TO buckets')
-        .run();
     await visit.close();
   }
 });

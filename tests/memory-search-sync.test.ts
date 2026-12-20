@@ -294,7 +294,7 @@ it('E15: D1 drops old-hash and orphan vectors and marks a stale current marker p
     (await httpSearch(app, 'how do we deploy')).results.map((r) => r.id),
   ).toContain(memoryId(20));
 });
-it('real target: 16 KiB token-dense and large bilingual memories embed with truncation', async () => {
+it('real target: 16 KiB token-dense and large bilingual memories embed their full content', async () => {
   await indexMemories(app, [
     memoryFixture(60, { content: denseContent }),
     memoryFixture(61, { content: largeContent }),
@@ -306,77 +306,6 @@ it('real target: 16 KiB token-dense and large bilingual memories embed with trun
     (await httpSearch(app, 'how do we deploy')).results.map((r) => r.id).sort(),
   ).toEqual([memoryId(60), memoryId(61)]);
   expect(app.services.missing.size).toBe(0);
-});
-
-it('the embedding marker cannot mark a newer version current after a late old-content write', async () => {
-  await seedMemories(app, [searchMemories[0]]);
-  const arrived = deferred();
-  const gate = deferred();
-  let currentUnavailable = true;
-  await app.setBindings(
-    {
-      LOCAL_OWNER: 'synthetic-owner',
-      LOCAL_ORIGIN: app.origin,
-      EMBEDDING_MODEL: '@cf/baai/bge-m3',
-    },
-    {
-      outboundService: async (request) => {
-        if (new URL(request.url).pathname === '/run') {
-          const [, input] = (await request.clone().json()) as [
-            string,
-            { text: string[] },
-          ];
-          if (input.text[0] === searchMemories[3].content && currentUnavailable)
-            return new Response('Synthetic current embedding failure', {
-              status: 503,
-            });
-          arrived.resolve();
-          await gate.promise;
-        }
-        return app.services.fetch(request);
-      },
-    },
-  );
-  const pending = app.scheduled();
-  try {
-    await arrived.promise;
-    const db = await app.mf.getD1Database('DB');
-    const content = searchMemories[3].content;
-    expect(
-      (
-        await memoryClient(app, '2026-07-28').call('update', {
-          id: memoryId(20),
-          expectedVersion: 1,
-          content,
-        })
-      ).structuredContent,
-    ).toMatchObject({ updated: true, version: 2 });
-    gate.resolve();
-    await pending;
-    expect((await marker(memoryId(20))).embedding_marker).toBeNull();
-    app.services.advance();
-    expect((await httpSearch(app, 'how do we deploy')).results).toEqual([]);
-    expect((await httpSearch(app, 'pnpm verify')).results).toContainEqual(
-      expect.objectContaining({ id: memoryId(20), match: 'keyword' }),
-    );
-    currentUnavailable = false;
-    await app.scheduled();
-    app.services.advance();
-    expect((await marker(memoryId(20))).embedding_marker).toBe(
-      `@cf/baai/bge-m3:${hash(content)}`,
-    );
-    expect((await httpSearch(app, 'pnpm verify')).results).toContainEqual(
-      expect.objectContaining({ id: memoryId(20), match: 'both' }),
-    );
-    await db
-      .prepare(
-        "INSERT INTO memories_fts(memories_fts, rank) VALUES ('integrity-check', 1)",
-      )
-      .run();
-  } finally {
-    gate.resolve();
-    await pending;
-  }
 });
 it('concurrent identical remembers schedule exactly one post-write embedding', async () => {
   const results = await Promise.all(

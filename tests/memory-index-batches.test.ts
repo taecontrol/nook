@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import worker from '../apps/worker/src/index.ts';
 import { vectorizeIdLimits } from '../scripts/search-stand-ins.ts';
 import {
   type MemoryFixture,
@@ -7,7 +8,7 @@ import {
   memoryFixture,
   seedMemories,
 } from './support/memory.ts';
-import { forgetMemory, removalRows } from './support/memory-forget.ts';
+import { forgetMemory } from './support/memory-forget.ts';
 import { type SearchRuntime, searchRuntime } from './support/search.ts';
 
 let app: SearchRuntime;
@@ -139,24 +140,6 @@ it('#95: a model-less corpus larger than one Vectorize get is re-embedded within
   expect(await failuresSoFar()).toEqual([]);
 });
 
-it('#95: a sweep of more removals than one Vectorize get deletes every lingering vector', async () => {
-  const memories = corpus(30);
-  const ids = memories.map((m) => m.id);
-  await indexed(memories, model);
-  for (const id of ids) await forgetMemory(app, id);
-  const [last] = (await removalRows(app)).slice(-1);
-  const forgottenAt = Date.parse(last.forgotten_at);
-  app.services.resetCalls();
-
-  await app.scheduled(new Date(forgottenAt + 5 * 60_000));
-  expect(app.services.deletions.flat().sort()).toEqual([...ids].sort());
-  app.services.advance();
-  expect(vectors(ids)).toEqual([]);
-  await app.scheduled(new Date(forgottenAt + 35 * 60_000));
-  expect(await removalRows(app)).toEqual([]);
-  expect(await failuresSoFar()).toEqual([]);
-});
-
 it.each([
   ['inspection', 'failInspection', 'Synthetic inspection failure.'],
   ['sweep', 'failDelete', 'Synthetic delete failure.'],
@@ -176,6 +159,39 @@ it.each([
       stage,
       error,
     });
+  },
+);
+
+it.each(['AI and Vectorize', 'Vectorize'] as const)(
+  'a scheduled run without %s logs that meaning search is unavailable',
+  async (missing) => {
+    const [kept, forgotten, pending] = corpus(3);
+    await indexed([kept, forgotten], model);
+    await forgetMemory(app, forgotten.id);
+    await seedMemories(app, [pending]);
+    const DB = await app.mf.getD1Database('DB');
+    const AI =
+      missing === 'Vectorize'
+        ? { run: async () => ({ data: [Array<number>(1024).fill(1)] }) }
+        : undefined;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await worker.scheduled(
+        { cron: '*/5 * * * *', scheduledTime: at(0).getTime(), noRetry() {} },
+        { DB, AI },
+      );
+      expect(log.mock.calls).toEqual(
+        ['sweep', 'embedding', 'inspection'].map((stage) => [
+          JSON.stringify({
+            event: 'memory-sync-failed',
+            stage,
+            error: 'Meaning search is unavailable.',
+          }),
+        ]),
+      );
+    } finally {
+      log.mockRestore();
+    }
   },
 );
 

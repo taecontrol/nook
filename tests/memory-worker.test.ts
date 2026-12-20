@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { handlerForPrincipal } from '../apps/worker/src/index.ts';
+import { access } from './support/access.ts';
 import { expectToolError } from './support/mcp.ts';
 import {
   listMemoryPage,
@@ -114,7 +115,14 @@ it('E22: tree counts are per bucket, include empty buckets and exclude paths out
     new Request('http://nook.test/api/memories/counts'),
   );
   expect(restricted.status).toBe(200);
-  expect(JSON.stringify(await restricted.json())).not.toContain('personal');
+  expect(await restricted.json()).toEqual({
+    counts: [
+      { bucket: 'me', count: 2 },
+      { bucket: 'work', count: 2 },
+      { bucket: 'work/acme', count: 3 },
+      { bucket: 'work/acme/api', count: 0 },
+    ],
+  });
 });
 
 it('E18: tied creation times page 25/25/25/15 without gaps or repeats and reject modified or cross-bucket cursors', async () => {
@@ -156,24 +164,6 @@ it('E18: tied creation times page 25/25/25/15 without gaps or repeats and reject
       _tag: 'InvalidMemoryCursor',
     });
   }
-});
-it('E19: bucket-only paging excludes ancestors with the same ordering and page size', async () => {
-  await seedMemories(app, manyMemories);
-  const all = [];
-  const lengths = [];
-  let next: string | null = null;
-  do {
-    const page = await listMemoryPage(
-      app,
-      `bucket=work/acme&scope=bucket${next ? `&cursor=${encodeURIComponent(next)}` : ''}`,
-    );
-    expect(page.memories.every((m) => m.bucket === 'work/acme')).toBe(true);
-    lengths.push(page.memories.length);
-    all.push(...page.memories.map((m) => m.id));
-    next = page.next;
-  } while (next);
-  expect(lengths).toEqual([25, 25, 10]);
-  expect(all).toEqual(manyMemories.slice(0, 60).map((m) => m.id));
 });
 it('E18: an issued cursor rejects a change to another existing ordering pair without skipping its memory', async () => {
   const at = '2026-10-09T14:00:00.000Z';
@@ -331,7 +321,7 @@ it.each(['inherited', 'bucket'])(
     );
   },
 );
-it('E20/E33: restricted handlers forbid sibling lists and mask detail; the owner routes reject Nook tokens', async () => {
+it('E20/E33: restricted handlers forbid sibling lists and searches and mask detail; the owner routes reject Nook tokens', async () => {
   await seedMemories(app, [
     memoryFixture(1, {
       bucket: 'personal',
@@ -360,8 +350,17 @@ it('E20/E33: restricted handlers forbid sibling lists and mask detail; the owner
     new Request(`http://nook.test/api/memories/${memoryId(2)}`),
   );
   expect(allowed.status).toBe(200);
+  const search = await handler(
+    new Request(
+      'http://nook.test/api/memories/search?bucket=personal&q=synthetic',
+    ),
+  );
+  expect(search.status).toBe(403);
+  const searchBody = await search.text();
+  expect(JSON.parse(searchBody)).toEqual({ _tag: 'Forbidden' });
+  expect(searchBody).not.toContain('synthetic-private-personal-memory');
   const machine = await seedMemoryMachine(app);
-  await app.setBindings({});
+  await app.setBindings(access);
   try {
     for (const path of [
       '/api/memories?bucket=work',

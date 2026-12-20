@@ -64,7 +64,7 @@ it('E17: owner DELETE has exact success, missing, stale and validation outcomes'
     message: 'Memory not found.',
   });
 });
-it('E17: the owner route rejects machine credentials, foreign Origin and outside-grant memories before validation', async () => {
+it('E17: the owner route rejects machine credentials, foreign Origin, outside-grant memories and readable ancestors before validation', async () => {
   const issuer = await accessFixture();
   app = await runtime({
     bindings: access,
@@ -75,6 +75,8 @@ it('E17: the owner route rejects machine credentials, foreign Origin and outside
   await seedMemories(app, [
     memoryFixture(1),
     memoryFixture(2, { bucket: 'personal' }),
+    memoryFixture(3, { bucket: 'work' }),
+    memoryFixture(4, { bucket: 'me' }),
   ]);
   const before = await forgetSnapshot(app);
   expect(
@@ -97,8 +99,20 @@ it('E17: the owner route rejects machine credentials, foreign Origin and outside
     ),
   );
   expect(denied.status).toBe(404);
+  for (const id of [memoryId(3), memoryId(4)]) {
+    const readable = await handler(
+      new Request(`http://nook.test/api/memories/${id}`),
+    );
+    expect(readable.status).toBe(200);
+    const ancestor = await handler(
+      new Request(`http://nook.test/api/memories/${id}?expectedVersion=0`, {
+        method: 'DELETE',
+      }),
+    );
+    expect(ancestor.status).toBe(403);
+    expect(await ancestor.json()).toEqual({ _tag: 'Forbidden' });
+  }
   const machine = await seedMemoryMachine(app);
-  await app.setBindings({});
   expect(
     (await remove('1', { Authorization: `Bearer ${machine.token}` })).status,
   ).toBe(401);

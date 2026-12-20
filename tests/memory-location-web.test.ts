@@ -24,7 +24,11 @@ it('history controls preserve the selected memory URL parameter order', async ()
   try {
     const { page } = visit;
     const selected = `?bucket=work%2Facme&memory=${memories[0].id}&scope=inherited`;
-    await page.locator('[data-version-row="3"]').click();
+    const row = page.locator('[data-version-row="3"]');
+    expect(await row.getAttribute('href')).toBe(
+      `/memory${selected}&history=1&version=3`,
+    );
+    await row.click();
     await page.getByRole('heading', { name: 'Version 3 of 4' }).waitFor();
     expect(new URL(page.url()).search).toBe(`${selected}&history=1&version=3`);
     await page.getByRole('button', { name: 'Show changes' }).click();
@@ -58,26 +62,6 @@ it('forget selection preserves the selected memory URL parameter order', async (
     await page.getByText('Forgot Release process', { exact: true }).waitFor();
     expect(new URL(page.url()).search).toBe(
       `?bucket=work%2Facme&memory=${memoryId(2)}&scope=inherited`,
-    );
-  } finally {
-    await visit.close();
-  }
-});
-
-it('version rows preserve the selected memory URL parameter order', async () => {
-  const visit = await historyPage(browser, {
-    state: '&scope=inherited&history=1',
-  });
-  try {
-    const row = visit.page.locator('[data-version-row="2"]');
-    await row.waitFor();
-    expect(await row.getAttribute('href')).toBe(
-      `/memory?bucket=work%2Facme&memory=${memories[0].id}&scope=inherited&history=1&version=2`,
-    );
-    await row.click();
-    await visit.page.getByRole('heading', { name: 'Version 2 of 4' }).waitFor();
-    expect(new URL(visit.page.url()).search).toBe(
-      `?bucket=work%2Facme&memory=${memories[0].id}&scope=inherited&history=1&version=2`,
     );
   } finally {
     await visit.close();

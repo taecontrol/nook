@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 
-export const fixtureModel = '@cf/baai/bge-m3';
 export type LocalVector = {
   id: string;
   values: number[];
