@@ -57,9 +57,14 @@ import {
 } from './memory-search.ts';
 import { memorySync } from './memory-sync.ts';
 
+function parseQueryVersion(value: string) {
+  if (!/^[1-9]\d*$/.test(value)) return undefined;
+  const version = Number(value);
+  return Number.isSafeInteger(version) ? version : undefined;
+}
 function forgetVersion(version: unknown, query: boolean) {
-  if (query && typeof version === 'string' && /^[1-9]\d*$/.test(version))
-    version = Number(version);
+  if (query && typeof version === 'string')
+    version = parseQueryVersion(version);
   const message = validateExpectedVersion(version);
   return message
     ? Effect.fail(new InvalidMemory({ message }))
@@ -212,9 +217,10 @@ function machineFacts(principal: Principal) {
 }
 function historyBoundary(before?: string) {
   if (before === undefined) return Effect.succeed(undefined);
-  if (!/^[1-9]\d*$/.test(before) || !Number.isSafeInteger(Number(before)))
-    return Effect.fail(new InvalidMemoryCursor());
-  return Effect.succeed(Number(before));
+  const version = parseQueryVersion(before);
+  return version === undefined
+    ? Effect.fail(new InvalidMemoryCursor())
+    : Effect.succeed(version);
 }
 function historyPage(rows: readonly VersionRow[]) {
   const page = rows.slice(0, memoryBounds.pageSize);
