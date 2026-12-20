@@ -199,53 +199,53 @@ it.each(['tags', 'model'] as const)(
     }
   },
 );
-it('E18: rotating inspection visits a stale current marker amid a pending backlog within ceil(N/50) successful runs', async () => {
-  const target = manyMemories[0];
-  await indexMemories(app, [{ ...target, content: spanishRelease }]);
-  expect(
-    (
-      await client().call('update', {
-        id: target.id,
-        expectedVersion: 1,
-        content: target.content,
-      })
-    ).structuredContent,
-  ).toMatchObject({ updated: true, version: 2 });
-  await expect
-    .poll(() => marker(target.id))
-    .toBe(`@cf/baai/bge-m3:${hash(target.content)}`);
-  app.services.advance();
+it('E18: rotating inspection pages settled memories, pending ones included, in seq order before filtering current markers', async () => {
   const backlog = [
-    ...manyMemories.slice(1),
-    ...manyMemories.slice(0, 11).map((memory, index) => ({
+    ...manyMemories,
+    ...manyMemories.slice(0, 10).map((memory, index) => ({
       ...memory,
       id: memoryId(500 + index),
       bucket: 'work/other',
     })),
   ];
-  expect(backlog).toHaveLength(100);
-  await seedMemories(app, backlog);
-  const obsolete = app.services.run('@cf/baai/bge-m3', {
-    text: [spanishRelease],
-  }).data[0];
+  const target = memoryFixture(600, { content: spanishRelease });
+  await seedMemories(app, [...backlog, target]);
+  const db = await app.mf.getD1Database('DB');
+  expect(
+    await db.prepare('SELECT id FROM memories ORDER BY seq DESC').first('id'),
+  ).toBe(target.id);
+  await db
+    .prepare(
+      "UPDATE memories SET embedding_marker='@cf/baai/bge-m3:' || content_hash WHERE id=?",
+    )
+    .bind(target.id)
+    .run();
   app.services.upsert([
     {
       id: target.id,
-      values: obsolete,
+      values: app.services.run('@cf/baai/bge-m3', { text: [spanishRelease] })
+        .data[0],
       metadata: {
         bucket: hash(target.bucket).slice(0, 32),
-        contentHash: hash(spanishRelease),
+        contentHash: hash('superseded content'),
         model: '@cf/baai/bge-m3',
       },
     },
   ]);
   app.services.advance();
   app.services.resetCalls();
-  for (let index = 0; index < 3; index++) {
-    await app.scheduled(new Date(Date.UTC(2030, 0, 1, 0, 15 + index * 5)));
-    app.services.advance();
-  }
+  app.services.failEmbedding = true;
+  await app.scheduled(new Date('2030-01-01T00:00:00Z'));
+  expect(
+    app.services.inspections.flat(),
+    'The first five-minute slot reads the first fifty settled memories by seq, all still pending',
+  ).not.toContain(target.id);
+  expect(await marker(target.id)).toBe(
+    `@cf/baai/bge-m3:${hash(spanishRelease)}`,
+  );
+  await app.scheduled(new Date('2030-01-01T00:10:00Z'));
   expect(app.services.inspections.flat()).toContain(target.id);
+  expect(await marker(target.id)).toBeNull();
 });
 it('E17: a tags-only update keeps the marker and schedules no embedding', async () => {
   await indexMemories(app, [memoryFixture(20, { content: spanishRelease })]);
