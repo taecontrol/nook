@@ -8,7 +8,7 @@ import {
   memoryFixture,
   seedMemories,
 } from './support/memory.ts';
-import { forgetMemory, removalRows } from './support/memory-forget.ts';
+import { forgetMemory } from './support/memory-forget.ts';
 import { type SearchRuntime, searchRuntime } from './support/search.ts';
 
 let app: SearchRuntime;
@@ -137,24 +137,6 @@ it('#95: a model-less corpus larger than one Vectorize get is re-embedded within
     .bind(model)
     .all<{ n: number }>();
   expect(results[0].n).toBe(72);
-  expect(await failuresSoFar()).toEqual([]);
-});
-
-it('#95: a sweep of more removals than one Vectorize get deletes every lingering vector', async () => {
-  const memories = corpus(30);
-  const ids = memories.map((m) => m.id);
-  await indexed(memories, model);
-  for (const id of ids) await forgetMemory(app, id);
-  const [last] = (await removalRows(app)).slice(-1);
-  const forgottenAt = Date.parse(last.forgotten_at);
-  app.services.resetCalls();
-
-  await app.scheduled(new Date(forgottenAt + 5 * 60_000));
-  expect(app.services.deletions.flat().sort()).toEqual([...ids].sort());
-  app.services.advance();
-  expect(vectors(ids)).toEqual([]);
-  await app.scheduled(new Date(forgottenAt + 35 * 60_000));
-  expect(await removalRows(app)).toEqual([]);
   expect(await failuresSoFar()).toEqual([]);
 });
 

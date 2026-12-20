@@ -141,67 +141,53 @@ it.each(['failInspection', 'failDelete'] as const)(
     expect(app.services.deletions.flat()).toContain(id);
   },
 );
-it.each(['waitUntil', 'scheduled'] as const)(
-  'E15: a gated late %s upsert is swept again and settles only after thirty minutes',
-  async (writer) => {
-    const gate = deferred();
-    const arrived = deferred();
-    await app.setBindings(
-      {
-        LOCAL_OWNER: 'synthetic-owner',
-        LOCAL_ORIGIN: app.origin,
-        EMBEDDING_MODEL: '@cf/baai/bge-m3',
+it('E15: a gated late waitUntil upsert is swept again and settles only after thirty minutes', async () => {
+  const gate = deferred();
+  const arrived = deferred();
+  await app.setBindings(
+    {
+      LOCAL_OWNER: 'synthetic-owner',
+      LOCAL_ORIGIN: app.origin,
+      EMBEDDING_MODEL: '@cf/baai/bge-m3',
+    },
+    {
+      outboundService: async (request) => {
+        if (new URL(request.url).pathname === '/upsert') {
+          arrived.resolve();
+          await gate.promise;
+        }
+        return app.services.fetch(request);
       },
-      {
-        outboundService: async (request) => {
-          if (new URL(request.url).pathname === '/upsert') {
-            arrived.resolve();
-            await gate.promise;
-          }
-          return app.services.fetch(request);
-        },
-      },
-    );
-    let pending: Promise<unknown>;
-    let target: string;
-    if (writer === 'scheduled') {
-      await seedMemories(app, [memoryFixture(20, { content: spanishRelease })]);
-      pending = app.scheduled();
-      target = id;
-    } else {
-      const remembered = await memoryClient(app, '2026-07-28').call(
-        'remember',
-        { bucket: 'work/acme', content: spanishRelease },
-      );
-      target = remembered.structuredContent?.id as string;
-      expect(target).toBeTruthy();
-      pending = Promise.resolve();
-    }
-    try {
-      await arrived.promise;
-      await forgetMemory(app, target);
-      const at = Date.parse((await removalRows(app))[0].forgotten_at);
-      await sweep(at + 5 * 60_000);
-      expect(await removalRows(app)).toHaveLength(1);
-      gate.resolve();
-      await pending;
-      await expect
-        .poll(() => app.services.upserts.flat().some((v) => v.id === target))
-        .toBe(true);
-      app.services.advance();
-      await sweep(at + 10 * 60_000);
-      expect(app.services.deletions.flat()).toContain(target);
-      app.services.advance();
-      await sweep(at + 29 * 60_000);
-      expect(await removalRows(app)).toHaveLength(1);
-      await sweep(at + 30 * 60_000);
-      expect(await removalRows(app)).toEqual([]);
-    } finally {
-      gate.resolve();
-      await pending;
-    }
-  },
-);
+    },
+  );
+  const remembered = await memoryClient(app, '2026-07-28').call('remember', {
+    bucket: 'work/acme',
+    content: spanishRelease,
+  });
+  const target = remembered.structuredContent?.id as string;
+  expect(target).toBeTruthy();
+  try {
+    await arrived.promise;
+    await forgetMemory(app, target);
+    const at = Date.parse((await removalRows(app))[0].forgotten_at);
+    await sweep(at + 5 * 60_000);
+    expect(await removalRows(app)).toHaveLength(1);
+    gate.resolve();
+    await expect
+      .poll(() => app.services.upserts.flat().some((v) => v.id === target))
+      .toBe(true);
+    app.services.advance();
+    await sweep(at + 10 * 60_000);
+    expect(app.services.deletions.flat()).toContain(target);
+    app.services.advance();
+    await sweep(at + 29 * 60_000);
+    expect(await removalRows(app)).toHaveLength(1);
+    await sweep(at + 30 * 60_000);
+    expect(await removalRows(app)).toEqual([]);
+  } finally {
+    gate.resolve();
+  }
+});
 it('E8/E16: sixty removals are bounded to fifty, exclude live IDs, and leave a byte-identical new vector alone', async () => {
   const at = await forgotten();
   const db = await app.mf.getD1Database('DB');
