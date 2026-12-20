@@ -70,10 +70,11 @@ function inBatches<A, E>(
 }
 
 function callWithSearchBinding<B, A>(
-  binding: B | undefined,
+  read: () => B | undefined,
   call: (binding: B) => Promise<A>,
 ) {
   return Effect.tryPromise(() => {
+    const binding = read();
     if (!binding) throw new Error('Meaning search is unavailable.');
     return call(binding);
   });
@@ -83,11 +84,12 @@ export function memoryIndex(env: SearchBindings = {}) {
   const model = env.EMBEDDING_MODEL ?? '@cf/baai/bge-m3';
   const callIndex = <A>(
     call: (index: NonNullable<SearchBindings['MEMORY_INDEX']>) => Promise<A>,
-  ) => callWithSearchBinding(env.MEMORY_INDEX, call);
+  ) => callWithSearchBinding(() => env.MEMORY_INDEX, call);
   const embed = (text: string[]) =>
     Effect.gen(function* () {
-      const raw = yield* callWithSearchBinding(env.AI, (ai) =>
-        ai.run(model, { text, truncate_inputs: true }),
+      const raw = yield* callWithSearchBinding(
+        () => env.AI,
+        (ai) => ai.run(model, { text, truncate_inputs: true }),
       );
       const { data } = yield* Schema.decodeUnknownEffect(Embeddings)(raw);
       if (
