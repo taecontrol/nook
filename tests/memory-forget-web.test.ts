@@ -102,7 +102,11 @@ describe.each(viewports)('Forget #13 at $width px', (viewport) => {
       gate.resolve();
       await page.getByText('Forgot Release process', { exact: true }).waitFor();
       await expectNoOverflow(page);
-      if (viewport.width > 1000) await neighborFocused(page);
+      expect(await row(page).count()).toBe(0);
+      if (viewport.width > 1000) {
+        expect(await count(page).innerText()).toContain('2 memories');
+        await neighborFocused(page);
+      }
       await page.reload();
       await memoryRows(page).first().waitFor();
       expect(await row(page).count()).toBe(0);
