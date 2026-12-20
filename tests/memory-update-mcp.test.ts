@@ -314,22 +314,6 @@ describe.each(['owner', 'machine'] as const)('Update #12: %s', (endpoint) => {
       });
     it.each([
       [{ content: '' }, 'Enter memory content.'],
-      [
-        { content: `${'é'.repeat(8192)}a` },
-        'Memory content can be at most 16 KiB.',
-      ],
-      [{ content: 'private\0text' }, 'Memory content cannot contain NUL.'],
-      [{ content: 'private\ud800text' }, 'Use valid Unicode for the content.'],
-      [
-        { tags: Array.from({ length: 11 }, (_, i) => `tag-${i}`) },
-        'A memory can have at most 10 tags.',
-      ],
-      [{ tags: ['deploy', 'deploy'] }, 'Use each tag only once.'],
-      [{ tags: ['Deploy'] }, 'Use lowercase letters: deploy'],
-      [
-        { workingDirectory: 'relative' },
-        'Working directory must be an absolute path of 1 to 4096 bytes.',
-      ],
       [{ expectedVersion: 0 }, 'Use a positive integer for expectedVersion.'],
       [
         { expectedVersion: undefined },
@@ -397,27 +381,7 @@ describe.each(['owner', 'machine'] as const)('Update #12: %s', (endpoint) => {
       }
       expect(success(await update()).updated).toBe(true);
     });
-    if (endpoint === 'machine')
-      it('E12: revoked tokens get 401 before SDK dispatch and do not write', async () => {
-        const db = await app.mf.getD1Database('DB');
-        await db
-          .prepare('DELETE FROM machine_tokens WHERE id=?')
-          .bind(machineId)
-          .run();
-        const before = await snapshot();
-        const revoked = memoryClient(app, protocol, {
-          machine: true,
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const response = await revoked.request('tools/call', {
-          name: 'update',
-          arguments: { id: memoryId(1), expectedVersion: 1, content: next },
-        });
-        expect(response.status).toBe(401);
-        expect(await response.json()).toEqual({ _tag: 'Unauthorized' });
-        expect(await snapshot()).toEqual(before);
-      });
-    it('E13: update describes guarded, destructive, idempotent updates', async () => {
+    it('E13: update describes guarded, destructive, idempotent updates and shares the forget version schema', async () => {
       const { tools } = await client.listTools();
       const tool = tools.find((t) => t.name === 'update');
       expect(tool?.annotations).toMatchObject({
@@ -434,13 +398,12 @@ describe.each(['owner', 'machine'] as const)('Update #12: %s', (endpoint) => {
         /changed.*another writer/i,
       ])
         expect(tool?.description).toMatch(phrase);
-      expect(Object.keys(tool?.inputSchema.properties as object)).toEqual([
-        'id',
-        'expectedVersion',
-        'content',
-        'tags',
-        'workingDirectory',
-      ]);
+      const schemas = ['update', 'forget'].map(
+        (name) => tools.find((t) => t.name === name)?.inputSchema,
+      );
+      expect(JSON.stringify(schemas)).toMatchInlineSnapshot(
+        `"[{"type":"object","properties":{"id":{"type":"string"},"expectedVersion":{"type":"integer","minimum":1},"content":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"workingDirectory":{"type":"string"}},"required":["id","expectedVersion","content"],"additionalProperties":true},{"type":"object","properties":{"id":{"type":"string"},"expectedVersion":{"type":"integer","minimum":1}},"required":["id","expectedVersion"],"additionalProperties":true}]"`,
+      );
     });
   });
 });

@@ -399,10 +399,6 @@ describe.each(['owner', 'machine'] as const)('Forget #13: %s', (endpoint) => {
         /retry.*already gone|already gone.*retry/i,
       );
       expect(tool?.description).not.toMatch(/confirm.*owner|owner.*confirm/i);
-      expect(tool?.inputSchema).toMatchObject({
-        properties: { expectedVersion: { type: 'integer', minimum: 1 } },
-        required: ['id', 'expectedVersion'],
-      });
     });
   });
 });

@@ -574,11 +574,12 @@ payload alterations as malformed; authorization remains the bucket grant on
 every request. Native D1 tests also prove schema constraints and current-version
 joins; forgetting proves that deleting a head cascades to its versions.
 
-`memory-mcp-version-boundary.test.ts` pins the shared positive finite integer
-JSON Schema and identical missing-version wording for update and forget.
-`memory-contract.test.ts` rejects invalid version values and verifies that
-HTTP list/search declare no unreachable InvalidMemory error. Grant-denial
-tests also omit the update version to prove authorization still comes first.
+`memory-update-mcp.test.ts` E13 pins the shared positive integer JSON Schema
+for update and forget; update E8 and forget E4 require the identical
+missing-version wording. `memory-contract.test.ts` verifies that HTTP
+list/search declare no unreachable InvalidMemory error while forget declares
+it. Grant-denial tests also omit the update version to prove authorization
+still comes first.
 
 The 26 viewport PNGs and two full phone detail PNGs are `memory-*` files in `.local/verification/screenshots/`. The selected hybrid's three independent desktop columns, shared Vault bucket tree, phone push flow, scope toggle, and nonclickable image chip are the visual reference. Captures omit the prototype scenario selector. A plain first heading already shown in full by the detail title is omitted from the body; long, multiline and formatted headings are retained. Long row titles remain available through the link's title attribute.
 
@@ -639,9 +640,9 @@ tripwire remain mandatory under `pnpm verify`.
 
 | Examples | Tests or captures |
 | --- | --- |
-| E1–E8 | `memory-update-mcp.test.ts`: both protocols and both endpoints (grant denials on the machine endpoint), immutable provenance, original creation time, exact tags, no-op retries, intervening writers, byte-checked duplicates, own earlier text, grant denials, private validation and the 16385-byte UTF-8 rejection (remember E11 owns the shared 16 KiB acceptance). Simulated self/other hash collisions return only ServiceUnavailable and never write. Rejected writes compare all version/head/marker facts and run FTS integrity checks. |
+| E1–E8 | `memory-update-mcp.test.ts`: both protocols and both endpoints (grant denials on the machine endpoint), immutable provenance, original creation time, exact tags, no-op retries, intervening writers, byte-checked duplicates, own earlier text, grant denials, and update-specific validation that reaches the shared input check (remember E11 owns the shared content, tag and directory messages and the 16 KiB boundary). Simulated self/other hash collisions return only ServiceUnavailable and never write. Rejected writes compare all version/head/marker facts and run FTS integrity checks. |
 | E9–E10 | The same matrix: ten distinct or identical writers append exactly one row; all nine distinct losers receive the changed error. Update/remember in both serialized orders preserve current-content identity. |
-| E11–E14 | The same matrix: real aborting triggers in S1 and S2 prove rollback and retry; revoked tokens fail before the SDK; exact update annotations/descriptions. The tool inventory belongs to `mcp-worker.test.ts` and `reveal-worker.test.ts`; `memory-worker.test.ts` E15 owns the memory deletion guard, which reads heads that update keeps. |
+| E11–E14 | The same matrix: real aborting triggers in S1 and S2 prove rollback and retry; exact update annotations/descriptions. Revoked tokens fail before any tool runs: `memory-mcp.test.ts` E13 and `machine-grant-mcp.test.ts` own that route check. The tool inventory belongs to `mcp-worker.test.ts` and `reveal-worker.test.ts`; `memory-worker.test.ts` E15 owns the memory deletion guard, which reads heads that update keeps. |
 | E15 | `memory-history-worker.test.ts`: the existing D1 checkpoint decorator requires one bucket preflight and one three-statement batch for success, no-op, stale and duplicate outcomes. |
 | E16–E19 | `memory-update-search.test.ts`: current keyword postings/snippets/tags, stale meaning candidates filtered through MCP and HTTP while query embeddings remain available, tags-only markers, pre-upsert id/hash filtering across equal-content memories in different buckets, late upsert completion, actual-index repair without search, missing/wrong metadata, settle window, inspection failure and mixed-marker rotating sweeps. Held inspection responses cannot erase a tags-only update or replacement-model acknowledgement. `memory-search-sync.test.ts` proves the shared 50/32 bounds and now updates through the real tool. `memory-model-convergence.test.ts` proves that scheduled inspection, without search, repairs a late previous-model upsert whether its response arrives or is lost, and re-embeds once a vector without a model, whether legacy or from an old Worker mid-deploy, while it keeps serving recall. The real previous Worker, built from `ed1f52b`, keeps model-carrying vectors during deployment ([ADR-0017](../adrs/0017-vectors-carry-their-embedding-model-and-unknown-models-are-re-embedded.md)). `memory-index-batches.test.ts` proves that a model-less corpus of 72 is re-embedded within `ceil(N/50) + 1` crons, at most 50 per cron, that a sweep of 30 removals deletes every lingering vector, and that a failed sweep, embedding or inspection leaves a `memory-sync-failed` log record (#95). |
 | E20–E21 | `memory-history-worker.test.ts`: owner history with exact content/provenance, existing version-one rows, invalid and valid paging boundaries, restricted-grant 404s before cursor validation and machine credential boundaries. The browser's thirty-version case traverses history pages. |
