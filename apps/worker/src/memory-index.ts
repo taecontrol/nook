@@ -2,7 +2,7 @@ import type {
   VectorizeIndex,
   VectorizeVector,
 } from '@cloudflare/workers-types';
-import { Array as Arr, Cause, Effect, Schema } from 'effect';
+import { Array as Arr, Effect, Schema } from 'effect';
 import type { SqlClient, Statement } from 'effect/sql';
 import { sha256 } from './digest.ts';
 import { memoryBounds } from './memory-bounds.ts';
@@ -73,21 +73,17 @@ function callWithSearchBinding<B, A>(
   binding: B | undefined,
   call: (binding: B) => Promise<A>,
 ) {
-  if (!binding)
-    return Effect.fail(
-      new Cause.UnknownError(
-        new Error('Meaning search is unavailable.'),
-        'An error occurred in Effect.tryPromise',
-      ),
-    );
-  return Effect.tryPromise(() => call(binding));
+  return Effect.tryPromise(() => {
+    if (!binding) throw new Error('Meaning search is unavailable.');
+    return call(binding);
+  });
 }
 
 export function memoryIndex(env: SearchBindings = {}) {
   const model = env.EMBEDDING_MODEL ?? '@cf/baai/bge-m3';
   const callIndex = <A>(
     call: (index: NonNullable<SearchBindings['MEMORY_INDEX']>) => Promise<A>,
-  ) => Effect.suspend(() => callWithSearchBinding(env.MEMORY_INDEX, call));
+  ) => callWithSearchBinding(env.MEMORY_INDEX, call);
   const embed = (text: string[]) =>
     Effect.gen(function* () {
       const raw = yield* callWithSearchBinding(env.AI, (ai) =>
