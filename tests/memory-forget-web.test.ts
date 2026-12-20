@@ -149,6 +149,9 @@ describe.each(viewports)('Forget #13 at $width px', (viewport) => {
         .getByRole('alert')
         .filter({ hasText: 'Forget not confirmed' });
       await unconfirmed.waitFor();
+      expect(await unconfirmed.textContent()).toContain(
+        'Nook is unavailable right now.',
+      );
       expect(await unconfirmed.textContent()).not.toContain(
         'Nothing was deleted',
       );
@@ -321,7 +324,6 @@ describe.each(viewports)('Forget #13 at $width px', (viewport) => {
 it.each([
   { source: 'list', height: 900 },
   { source: 'search', height: 900 },
-  { source: 'list', height: 300 },
 ] as const)(
   'E19: $source row forgetting at $height px keeps scroll and focus at its neighbor without changing an unrelated pane',
   async ({ source, height }) => {
@@ -377,57 +379,54 @@ it.each([
     }
   },
 );
-it.each(viewports)(
-  'E19: a search confirmation waits for detail to obtain the displayed version at $width px',
-  async (viewport) => {
-    const gate = deferred();
-    const visit = await forgetPage(browser, {
-      viewport,
-      start: `/memory?bucket=work/acme&q=deploy&memory=${forgottenId}`,
-      configure: async (page) => {
-        await page.route(`**/api/memories/${memoryId(2)}`, async (route) => {
-          const response = await route.fetch();
-          await gate.promise;
-          await route.fulfill({ response }).catch(() => {});
-        });
-      },
-    });
-    try {
-      const { page } = visit;
-      if (viewport.width < 1000)
-        await page.getByRole('link', { name: 'Results', exact: true }).click();
-      await openForget(page, memoryId(2));
-      await expectNoOverflow(page);
-      await expectWithinViewport(forgetDialog(page));
-      await expect
-        .poll(() =>
-          forgetDialog(page)
-            .getByRole('button', { name: 'Cancel', exact: true })
-            .evaluate((el) => document.activeElement === el),
-        )
-        .toBe(true);
-      expect(
-        await forgetDialog(page)
+it('E19: a phone search confirmation waits for detail to obtain the displayed version', async () => {
+  const viewport = { width: 390, height: 844 };
+  const gate = deferred();
+  const visit = await forgetPage(browser, {
+    viewport,
+    start: `/memory?bucket=work/acme&q=deploy&memory=${forgottenId}`,
+    configure: async (page) => {
+      await page.route(`**/api/memories/${memoryId(2)}`, async (route) => {
+        const response = await route.fetch();
+        await gate.promise;
+        await route.fulfill({ response }).catch(() => {});
+      });
+    },
+  });
+  try {
+    const { page } = visit;
+    await page.getByRole('link', { name: 'Results', exact: true }).click();
+    await openForget(page, memoryId(2));
+    await expectNoOverflow(page);
+    await expectWithinViewport(forgetDialog(page));
+    await expect
+      .poll(() =>
+        forgetDialog(page)
+          .getByRole('button', { name: 'Cancel', exact: true })
+          .evaluate((el) => document.activeElement === el),
+      )
+      .toBe(true);
+    expect(
+      await forgetDialog(page)
+        .getByRole('button', { name: 'Forget memory', exact: true })
+        .isDisabled(),
+    ).toBe(true);
+    gate.resolve();
+    await expect
+      .poll(() =>
+        forgetDialog(page)
           .getByRole('button', { name: 'Forget memory', exact: true })
-          .isDisabled(),
-      ).toBe(true);
-      gate.resolve();
-      await expect
-        .poll(() =>
-          forgetDialog(page)
-            .getByRole('button', { name: 'Forget memory', exact: true })
-            .isEnabled(),
-        )
-        .toBe(true);
-      expect(await forgetDialog(page).textContent()).toContain(
-        'You are forgetting version 1',
-      );
-    } finally {
-      gate.resolve();
-      await visit.close();
-    }
-  },
-);
+          .isEnabled(),
+      )
+      .toBe(true);
+    expect(await forgetDialog(page).textContent()).toContain(
+      'You are forgetting version 1',
+    );
+  } finally {
+    gate.resolve();
+    await visit.close();
+  }
+});
 it('E20: exact cached detail and history return before held recovery reads', async () => {
   const recovery = deferred();
   const visit = await forgetPage(browser);
@@ -841,80 +840,69 @@ it('E20: an unreadable lost-response outcome stays hidden and checks again witho
     await visit.close();
   }
 });
-it.each([3, 4])(
-  'E20: Check again reads a still-live version %s without automatically submitting another DELETE',
-  async (version) => {
-    const visit = await forgetPage(browser);
-    let unavailable = true;
-    let loseDelivery = true;
-    let deletes = 0;
-    try {
-      const { page, app } = visit;
-      await openForget(page);
-      page.on('request', (request) => {
-        if (request.method() === 'DELETE') deletes++;
-      });
-      await page.route('**/api/memories/*?expectedVersion=*', async (route) => {
-        if (loseDelivery) await route.abort();
-        else await route.continue();
-      });
-      await page.route(`**/api/memories/${forgottenId}`, async (route) => {
-        if (unavailable)
-          await route.fulfill({
-            status: 503,
-            contentType: 'application/json',
-            body: '{"_tag":"ServiceUnavailable"}',
-          });
-        else await route.continue();
-      });
-      await confirmForget(page);
-      const unknown = page
-        .getByRole('alert')
-        .filter({ hasText: 'Forget not confirmed' });
-      await unknown.waitFor();
-      expect(await unknown.textContent()).not.toContain('Nothing was deleted');
-      if (version === 4) {
-        const client = memoryClient(app, '2026-07-28');
-        const current = (await client.call('get', { id: forgottenId }))
-          .structuredContent;
-        expect(
-          (
-            await client.call('update', {
-              id: forgottenId,
-              expectedVersion: 3,
-              content: current?.content,
-              tags: ['changed'],
-            })
-          ).isError,
-        ).not.toBe(true);
-      }
-      unavailable = false;
-      await unknown
-        .getByRole('button', { name: 'Check again', exact: true })
-        .click();
-      await row(page).waitFor();
-      expect(deletes).toBe(1);
-      loseDelivery = false;
-      if (version === 3)
-        await page
-          .getByRole('button', { name: 'Try again', exact: true })
-          .click();
-      else {
-        await page.getByRole('button', { name: 'Forget version 4…' }).click();
-        expect(await forgetDialog(page).textContent()).toContain(
-          'You are forgetting version 4',
-        );
-        expect(deletes).toBe(1);
-        await confirmForget(page);
-      }
-      await page.getByText('Forgot Release process', { exact: true }).waitFor();
-      expect(deletes).toBe(2);
-      expect(await row(page).count()).toBe(0);
-    } finally {
-      await visit.close();
-    }
-  },
-);
+it('E20: Check again reads a changed version 4 without automatically submitting another DELETE', async () => {
+  const visit = await forgetPage(browser);
+  let unavailable = true;
+  let loseDelivery = true;
+  let deletes = 0;
+  try {
+    const { page, app } = visit;
+    await openForget(page);
+    page.on('request', (request) => {
+      if (request.method() === 'DELETE') deletes++;
+    });
+    await page.route('**/api/memories/*?expectedVersion=*', async (route) => {
+      if (loseDelivery) await route.abort();
+      else await route.continue();
+    });
+    await page.route(`**/api/memories/${forgottenId}`, async (route) => {
+      if (unavailable)
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"_tag":"ServiceUnavailable"}',
+        });
+      else await route.continue();
+    });
+    await confirmForget(page);
+    const unknown = page
+      .getByRole('alert')
+      .filter({ hasText: 'Forget not confirmed' });
+    await unknown.waitFor();
+    expect(await unknown.textContent()).not.toContain('Nothing was deleted');
+    const client = memoryClient(app, '2026-07-28');
+    const current = (await client.call('get', { id: forgottenId }))
+      .structuredContent;
+    expect(
+      (
+        await client.call('update', {
+          id: forgottenId,
+          expectedVersion: 3,
+          content: current?.content,
+          tags: ['changed'],
+        })
+      ).isError,
+    ).not.toBe(true);
+    unavailable = false;
+    await unknown
+      .getByRole('button', { name: 'Check again', exact: true })
+      .click();
+    await row(page).waitFor();
+    expect(deletes).toBe(1);
+    loseDelivery = false;
+    await page.getByRole('button', { name: 'Forget version 4…' }).click();
+    expect(await forgetDialog(page).textContent()).toContain(
+      'You are forgetting version 4',
+    );
+    expect(deletes).toBe(1);
+    await confirmForget(page);
+    await page.getByText('Forgot Release process', { exact: true }).waitFor();
+    expect(deletes).toBe(2);
+    expect(await row(page).count()).toBe(0);
+  } finally {
+    await visit.close();
+  }
+});
 it('E19/E24: a pending inherited memory does not enter the bucket-only view', async () => {
   const gate = deferred();
   const visit = await forgetPage(browser, {

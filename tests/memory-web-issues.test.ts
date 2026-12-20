@@ -85,34 +85,6 @@ it('#60: dismissing an unconfirmed forget returns focus and survives navigation'
   }
 });
 
-it('#61: a 503 forget remains unconfirmed until an explicit outcome check', async () => {
-  const visit = await forgetPage(browser);
-  try {
-    const { page } = visit;
-    await openForget(page);
-    await page.route('**/api/memories/*?expectedVersion=*', (route) =>
-      route.fulfill({ status: 503, json: { _tag: 'ServiceUnavailable' } }),
-    );
-    await confirmForget(page);
-    await unconfirmed(page).waitFor();
-    expect(await unconfirmed(page).innerText()).toContain(
-      'Nook is unavailable right now.',
-    );
-    expect(await unconfirmed(page).innerText()).not.toContain(
-      'Nothing was deleted',
-    );
-    await unconfirmed(page)
-      .getByRole('button', { name: 'Check again' })
-      .click();
-    await page.getByText('Not forgotten', { exact: true }).waitFor();
-    expect(
-      await page.locator(`[data-memory-row="${forgottenId}"]`).count(),
-    ).toBe(1);
-  } finally {
-    await visit.close();
-  }
-});
-
 it('#61: an unconfirmed Vault write includes the shared failure reason', async () => {
   const visit = await vaultPage(browser);
   try {
@@ -298,7 +270,7 @@ it('#63: a failed Check again explains the failure and remains retryable', async
   }
 });
 
-it('#63: a failed Refresh memory explains the failure and remains retryable', async () => {
+it('#63: a failed Refresh memory explains the failure, remains retryable and returns focus to its row when dismissed', async () => {
   const visit = await forgetPage(browser);
   try {
     const { page, app } = visit;
@@ -332,6 +304,18 @@ it('#63: a failed Refresh memory explains the failure and remains retryable', as
       )
       .toContain('Your owner session expired');
     expect(await refresh.isEnabled()).toBe(true);
+    const failure = page
+      .getByRole('alert')
+      .filter({ hasText: 'Could not check this memory' });
+    await failure.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await failure.waitFor({ state: 'hidden' });
+    await expect
+      .poll(() =>
+        page
+          .locator(`[data-memory-row="${forgottenId}"]`)
+          .evaluate((el) => document.activeElement === el),
+      )
+      .toBe(true);
   } finally {
     await visit.close();
   }

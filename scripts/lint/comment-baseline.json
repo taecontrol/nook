@@ -158,7 +158,7 @@
   "tests/memory-files-worker.test.ts": 1,
   "tests/memory-forget-lifecycle-web.test.ts": 1,
   "tests/memory-forget-recovery-web.test.ts": 1,
-  "tests/memory-forget-regressions-web.test.ts": 4,
+  "tests/memory-forget-regressions-web.test.ts": 2,
   "tests/memory-forget-web.test.ts": 3,
   "tests/memory-history-cache-race.test.ts": 1,
   "tests/memory-history-web.test.ts": 2,
